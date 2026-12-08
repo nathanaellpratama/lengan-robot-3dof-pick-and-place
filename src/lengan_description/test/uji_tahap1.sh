@@ -3,6 +3,8 @@
 # Jalankan dari mana saja: bash src/lengan_description/test/uji_tahap1.sh
 set -e
 source /opt/ros/jazzy/setup.bash
+# Domain ROS terpisah agar tidak tercampur node lain (mis. joint_state_publisher_gui yang sedang jalan)
+export ROS_DOMAIN_ID="${UJI_DOMAIN:-77}"
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 URDF="$(mktemp --suffix=.urdf)"
 PARAM="$(mktemp --suffix=.yaml)"
