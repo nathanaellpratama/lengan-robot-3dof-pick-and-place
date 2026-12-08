@@ -1,0 +1,103 @@
+<?xml version="1.0"?>
+<robot name="lengan3dof" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Ukuran (m) dan massa (kg): ubah di sini -->
+  <xacro:property name="L1" value="0.10"/>
+  <xacro:property name="L2" value="0.20"/>
+  <xacro:property name="L3" value="0.15"/>
+  <xacro:property name="m1" value="0.50"/>
+  <xacro:property name="m2" value="0.30"/>
+  <xacro:property name="m3" value="0.20"/>
+  <xacro:property name="r1" value="0.030"/>
+  <xacro:property name="r2" value="0.020"/>
+  <xacro:property name="r3" value="0.015"/>
+
+  <material name="abu"><color rgba="0.3 0.3 0.3 1"/></material>
+  <material name="biru"><color rgba="0.1 0.4 0.8 1"/></material>
+  <material name="oranye"><color rgba="0.95 0.55 0.1 1"/></material>
+  <material name="hijau"><color rgba="0.2 0.7 0.3 1"/></material>
+
+  <!-- Link silinder: sumbu sepanjang z (tegak) atau x (mendatar) -->
+  <xacro:macro name="link_silinder" params="name length radius mass material arah">
+    <xacro:property name="pitch" value="${0 if arah == 'z' else pi/2}"/>
+    <xacro:property name="cx" value="${0 if arah == 'z' else length/2}"/>
+    <xacro:property name="cz" value="${length/2 if arah == 'z' else 0}"/>
+    <xacro:property name="i_aksial" value="${mass*radius**2/2}"/>
+    <xacro:property name="i_radial" value="${mass*(3*radius**2 + length**2)/12}"/>
+    <link name="${name}">
+      <visual>
+        <origin xyz="${cx} 0 ${cz}" rpy="0 ${pitch} 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <origin xyz="${cx} 0 ${cz}" rpy="0 ${pitch} 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${cx} 0 ${cz}" rpy="0 0 0"/>
+        <mass value="${mass}"/>
+        <inertia ixx="${i_radial if arah == 'z' else i_aksial}" ixy="0" ixz="0"
+                 iyy="${i_radial}" iyz="0"
+                 izz="${i_aksial if arah == 'z' else i_radial}"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <link name="world"/>
+  <joint name="world_joint" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <!-- Alas tipis, menempel ke world -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.005"/>
+      <geometry><cylinder radius="0.06" length="0.01"/></geometry>
+      <material name="abu"/>
+    </visual>
+  </link>
+
+  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z"/>
+  <xacro:link_silinder name="link2" length="${L2}" radius="${r2}" mass="${m2}" material="oranye" arah="x"/>
+  <xacro:link_silinder name="link3" length="${L3}" radius="${r3}" mass="${m3}" material="hijau" arah="x"/>
+
+  <!-- q1: yaw -->
+  <joint name="joint1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <origin xyz="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="${-pi}" upper="${pi}" effort="5.0" velocity="3.0"/>
+    <dynamics damping="0.05"/>
+  </joint>
+
+  <!-- q2: bahu, positif = naik -->
+  <joint name="joint2" type="revolute">
+    <parent link="link1"/>
+    <child link="link2"/>
+    <origin xyz="0 0 ${L1}"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.5" upper="2.6" effort="5.0" velocity="3.0"/>
+    <dynamics damping="0.05"/>
+  </joint>
+
+  <!-- q3: siku, positif = naik -->
+  <joint name="joint3" type="revolute">
+    <parent link="link2"/>
+    <child link="link3"/>
+    <origin xyz="${L2} 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-2.6" upper="2.6" effort="5.0" velocity="3.0"/>
+    <dynamics damping="0.05"/>
+  </joint>
+
+  <!-- Titik ujung lengan -->
+  <link name="tool0"/>
+  <joint name="tool_joint" type="fixed">
+    <parent link="link3"/>
+    <child link="tool0"/>
+    <origin xyz="${L3} 0 0"/>
+  </joint>
+</robot>
