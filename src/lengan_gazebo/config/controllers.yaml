@@ -1,0 +1,16 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 1000  # Hz, sama dengan langkah fisika Gazebo (1 ms)
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    effort_controller:
+      type: effort_controllers/JointGroupEffortController
+
+effort_controller:
+  ros__parameters:
+    joints:
+      - joint1
+      - joint2
+      - joint3

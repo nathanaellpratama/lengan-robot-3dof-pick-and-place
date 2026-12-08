@@ -4,3 +4,4 @@ log/
 docs/*.pdf
 __pycache__/
 .pytest_cache/
+hasil/

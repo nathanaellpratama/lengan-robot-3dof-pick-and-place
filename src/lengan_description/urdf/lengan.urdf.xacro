@@ -18,10 +18,15 @@
   <material name="hijau"><color rgba="0.2 0.7 0.3 1"/></material>
 
   <!-- Link silinder: sumbu sepanjang z (tegak) atau x (mendatar) -->
-  <xacro:macro name="link_silinder" params="name length radius mass material arah">
+  <!-- col_mulai: panjang di pangkal yang tidak diberi collision (link1 tidak boleh
+       bergesekan dengan lantai/pelat alas di Gazebo) -->
+  <xacro:macro name="link_silinder" params="name length radius mass material arah col_mulai:=0">
     <xacro:property name="pitch" value="${0 if arah == 'z' else pi/2}"/>
     <xacro:property name="cx" value="${0 if arah == 'z' else length/2}"/>
     <xacro:property name="cz" value="${length/2 if arah == 'z' else 0}"/>
+    <xacro:property name="col_len" value="${length - col_mulai}"/>
+    <xacro:property name="col_cx" value="${0 if arah == 'z' else col_mulai + col_len/2}"/>
+    <xacro:property name="col_cz" value="${col_mulai + col_len/2 if arah == 'z' else 0}"/>
     <xacro:property name="i_aksial" value="${mass*radius**2/2}"/>
     <xacro:property name="i_radial" value="${mass*(3*radius**2 + length**2)/12}"/>
     <link name="${name}">
@@ -31,8 +36,8 @@
         <material name="${material}"/>
       </visual>
       <collision>
-        <origin xyz="${cx} 0 ${cz}" rpy="0 ${pitch} 0"/>
-        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+        <origin xyz="${col_cx} 0 ${col_cz}" rpy="0 ${pitch} 0"/>
+        <geometry><cylinder radius="${radius}" length="${col_len}"/></geometry>
       </collision>
       <inertial>
         <origin xyz="${cx} 0 ${cz}" rpy="0 0 0"/>
@@ -57,9 +62,19 @@
       <geometry><cylinder radius="0.06" length="0.01"/></geometry>
       <material name="abu"/>
     </visual>
+    <collision>
+      <origin xyz="0 0 0.005"/>
+      <geometry><cylinder radius="0.06" length="0.01"/></geometry>
+    </collision>
+    <!-- Massa alas tidak berpengaruh (menempel ke world), diberi agar Gazebo tidak memakai nilai default -->
+    <inertial>
+      <origin xyz="0 0 0.005"/>
+      <mass value="0.5"/>
+      <inertia ixx="4.54e-4" ixy="0" ixz="0" iyy="4.54e-4" iyz="0" izz="9.0e-4"/>
+    </inertial>
   </link>
 
-  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z"/>
+  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z" col_mulai="0.011"/>
   <xacro:link_silinder name="link2" length="${L2}" radius="${r2}" mass="${m2}" material="oranye" arah="x"/>
   <xacro:link_silinder name="link3" length="${L3}" radius="${r3}" mass="${m3}" material="hijau" arah="x"/>
 

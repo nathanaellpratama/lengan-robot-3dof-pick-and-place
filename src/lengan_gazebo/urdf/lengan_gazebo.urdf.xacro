@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<!-- Model lengan + ros2_control (effort) + plugin gz_ros2_control untuk Gazebo Harmonic -->
+<robot name="lengan3dof" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Pose awal (rad), dipakai gz_ros2_control saat model dimunculkan -->
+  <xacro:arg name="q1_awal" default="0.0"/>
+  <xacro:arg name="q2_awal" default="0.0"/>
+  <xacro:arg name="q3_awal" default="0.0"/>
+  <xacro:arg name="controllers" default="$(find lengan_gazebo)/config/controllers.yaml"/>
+
+  <xacro:include filename="$(find lengan_description)/urdf/lengan.urdf.xacro"/>
+
+  <xacro:macro name="sendi_effort" params="nama awal">
+    <joint name="${nama}">
+      <!-- Satu-satunya command interface: torsi. Batas sama dengan <limit effort> URDF -->
+      <command_interface name="effort">
+        <param name="min">-5.0</param>
+        <param name="max">5.0</param>
+      </command_interface>
+      <state_interface name="position">
+        <param name="initial_value">${awal}</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="LenganGazebo" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+    <xacro:sendi_effort nama="joint1" awal="$(arg q1_awal)"/>
+    <xacro:sendi_effort nama="joint2" awal="$(arg q2_awal)"/>
+    <xacro:sendi_effort nama="joint3" awal="$(arg q3_awal)"/>
+  </ros2_control>
+
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controllers)</parameters>
+    </plugin>
+  </gazebo>
+
+  <!-- Warna di Gazebo (material URDF tidak selalu terbawa) -->
+  <xacro:macro name="warna_gz" params="link r g b">
+    <gazebo reference="${link}">
+      <visual>
+        <material>
+          <ambient>${r} ${g} ${b} 1</ambient>
+          <diffuse>${r} ${g} ${b} 1</diffuse>
+        </material>
+      </visual>
+    </gazebo>
+  </xacro:macro>
+  <xacro:warna_gz link="base_link" r="0.3" g="0.3" b="0.3"/>
+  <xacro:warna_gz link="link1" r="0.1" g="0.4" b="0.8"/>
+  <xacro:warna_gz link="link2" r="0.95" g="0.55" b="0.1"/>
+  <xacro:warna_gz link="link3" r="0.2" g="0.7" b="0.3"/>
+</robot>
