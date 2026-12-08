@@ -1,0 +1,10 @@
+<library path="lengan_kontroler">
+  <class name="lengan_kontroler/KontrolerSendi"
+         type="lengan_kontroler::KontrolerSendi"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Kontroler torsi per sendi: tau = G(q) + PID, dengan saturasi dan anti-windup.
+      Referensi dari trajektori (titik pos/vel/acc) yang diinterpolasi kuintik/kubik di dalam loop.
+    </description>
+  </class>
+</library>

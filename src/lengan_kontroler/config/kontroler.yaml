@@ -1,0 +1,32 @@
+# Parameter controller_manager + kontroler sendi (dimuat oleh plugin gz_ros2_control).
+# Massa dan panjang di bagian "gravitasi" harus sama dengan Xacro (dicek uji tahap 4).
+controller_manager:
+  ros__parameters:
+    update_rate: 1000  # Hz, sama dengan langkah fisika Gazebo (1 ms)
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    kontroler_sendi:
+      type: lengan_kontroler/KontrolerSendi
+
+kontroler_sendi:
+  ros__parameters:
+    joints: [joint1, joint2, joint3]
+    penentu_gain: tetap          # tahap 5: fuzzy
+    # Gain PID per sendi [joint1, joint2, joint3]; cara tuning di docs/penjelasan.md:
+    # penempatan kutub (s + w)^3 dengan w = 30 rad/s dan M_jj maksimum sepanjang lintasan
+    # pick and place:  ros2 run lengan_eksperimen tuning --omega 30 30 30
+    kp: [41.29, 45.31, 4.080]
+    ki: [412.9, 453.1, 40.80]
+    kd: [1.326, 1.460, 0.08601]
+    tau_maks: [5.0, 5.0, 5.0]    # N·m, sama dengan <limit effort> URDF
+    kompensasi_gravitasi: true
+    gravitasi:                   # massa LENGAN saja, tanpa beban
+      g: 9.81
+      m2: 0.30                   # kg, link2
+      m3: 0.20                   # kg, link3
+      l2: 0.20                   # m, panjang link2
+      c2: 0.10                   # m, pusat massa link2 dari sendi bahu
+      c3: 0.075                  # m, pusat massa link3 dari sendi siku
+    log_setiap: 10               # baris per pesan ~/log
