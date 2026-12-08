@@ -23,6 +23,8 @@ import numpy as np
 
 # Geometri dan batas sendi; harus sama dengan Xacro (dicek oleh test_kinematika.py)
 L1, L2, L3 = 0.10, 0.20, 0.15
+R1, R2, R3 = 0.030, 0.020, 0.015   # jari-jari silinder link1 (kolom), link2, link3
+R_ALAS, T_ALAS = 0.06, 0.01        # jari-jari dan tebal pelat alas (base_link)
 BATAS = ((-math.pi, math.pi), (-0.5, 2.6), (-2.6, 2.6))  # rad, (bawah, atas) tiap sendi
 
 # Jangkauan jarak ujung dari sumbu bahu (titik (0, 0, L1))
@@ -230,9 +232,36 @@ def ik(p, siku: str = 'atas', q_ref=None) -> SolusiIK:
                  f'{JANGKAU_MIN:.4f} m akibat batas |q3| <= {BATAS[2][1]}; '
                  if jarak_bahu < JANGKAU_MIN - TOL_BATAS else '')
         raise DiLuarBatasSendi(f'{sebab}semua solusi melanggar batas sendi: {detail}')
+    return pilih_solusi(valid, siku, q_ref)
+
+
+def jarak_sendi(qa, qb) -> float:
+    """Jarak Euclid di ruang sendi, TANPA membungkus q1.
+
+    joint1 dibatasi [-pi, pi] dan tidak bisa menyeberang dari +pi ke -pi, jadi
+    perpindahan q1 dari 3.0 ke -3.0 rad memang 6.0 rad, bukan 0.28 rad.
+    """
+    return math.sqrt(sum((a - b) ** 2 for a, b in zip(qa, qb)))
+
+
+def varian_batas_q1(sol: SolusiIK) -> list[SolusiIK]:
+    """q1 = +pi dan q1 = -pi adalah pose yang sama tetapi posisi sendi yang berbeda
+    (keduanya sah). atan2 hanya memberi +pi, jadi tambahkan kembarannya."""
+    if abs(abs(sol.q[0]) - math.pi) < 1e-12:
+        kembar = SolusiIK((-sol.q[0], sol.q[1], sol.q[2]), sol.bahu, sol.siku, sol.dalam_batas)
+        return [sol, kembar]
+    return [sol]
+
+
+def pilih_solusi(kandidat, siku: str = 'atas', q_ref=None) -> SolusiIK:
+    """Pilih satu solusi dari kandidat (semuanya dianggap sudah lolos pengecekan).
+
+    Dengan q_ref: solusi dengan jarak_sendi terkecil ke q_ref (q1 tidak dibungkus).
+    Tanpa q_ref: utamakan bahu 'depan', lalu siku sesuai argumen.
+    """
+    if not kandidat:
+        raise IKError('tidak ada kandidat solusi')
     if q_ref is not None:
-        def jarak(sol):
-            d1 = bungkus_sudut(sol.q[0] - q_ref[0])  # yaw boleh lewat +-pi
-            return math.sqrt(d1**2 + (sol.q[1] - q_ref[1])**2 + (sol.q[2] - q_ref[2])**2)
-        return min(valid, key=jarak)
-    return min(valid, key=lambda sol: (sol.bahu != 'depan', sol.siku != siku))
+        semua = [v for s in kandidat for v in varian_batas_q1(s)]
+        return min(semua, key=lambda sol: jarak_sendi(sol.q, q_ref))
+    return min(kandidat, key=lambda sol: (sol.bahu != 'depan', sol.siku != siku))

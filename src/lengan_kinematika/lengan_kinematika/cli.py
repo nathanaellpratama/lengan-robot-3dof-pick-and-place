@@ -9,6 +9,7 @@ import math
 import numpy as np
 
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import validasi as V
 
 
 def main():
@@ -30,6 +31,10 @@ def main():
         print(f'det J               = {K.det_jacobian(q):+.3e}')
         for s in K.cek_singularitas(q):
             print(f'SINGULAR: {s}')
+        h = V.validasi(q)
+        print(f'validasi fisik      = {h}')
+        print('  z terendah (mm)   = ' + ', '.join(f'{k} {v * 1000:+.1f}' for k, v in h.z_min.items()))
+        print(f'  celah link3 (mm)  = kolom {h.celah_kolom * 1000:+.1f}, alas {h.celah_alas * 1000:+.1f}')
         return
 
     p = arg.p
@@ -43,10 +48,16 @@ def main():
     for s in semua:
         galat = math.dist(K.fk(s.q), p)
         print(f'{s}  galat FK={galat:.1e} m  det J={K.det_jacobian(s.q):+.2e}')
+        print(f'    fisik: {V.validasi(s.q)}')
     try:
-        print(f'dipilih (siku {arg.siku}): {K.ik(p, siku=arg.siku)}')
+        print(f'dipilih matematis (siku {arg.siku}): {K.ik(p, siku=arg.siku)}')
     except K.IKError as e:
         print(f'TIDAK ADA SOLUSI VALID: {e}')
+        return
+    try:
+        print(f'dipilih aman fisik (siku {arg.siku}): {V.ik_aman(p, siku=arg.siku)}')
+    except K.IKError as e:
+        print(f'TIDAK ADA SOLUSI AMAN: {e}')
 
 
 if __name__ == '__main__':

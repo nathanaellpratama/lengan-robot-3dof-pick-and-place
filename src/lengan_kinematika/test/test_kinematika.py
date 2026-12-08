@@ -43,6 +43,12 @@ def test_konstanta_sama_dengan_urdf():
     assert xyz('joint2') == pytest.approx([0, 0, K.L1])
     assert xyz('joint3') == pytest.approx([K.L2, 0, 0])
     assert xyz('tool_joint') == pytest.approx([K.L3, 0, 0])
+    link = {ln.get('name'): ln for ln in root.iter('link')}
+    silinder = lambda n: link[n].find('visual/geometry/cylinder')  # noqa: E731
+    for nama, r in (('link1', K.R1), ('link2', K.R2), ('link3', K.R3), ('base_link', K.R_ALAS)):
+        assert float(silinder(nama).get('radius')) == pytest.approx(r)
+    assert float(silinder('base_link').get('length')) == pytest.approx(K.T_ALAS)
+    assert float(silinder('link1').get('length')) == pytest.approx(K.L1)
 
 
 # ------------------------------------------------------------ FK
@@ -103,8 +109,9 @@ def test_ik_bolak_balik():
         semua = K.ik_semua(p)
         for s in semua:
             assert K.fk(s.q) == pytest.approx(p, abs=1e-9)
-        jarak = min(math.hypot(K.bungkus_sudut(s.q[0] - q[0]), *(np.subtract(s.q[1:], q[1:])))
-                    for s in semua)
+        # tanpa membungkus q1 (joint1 tidak bisa menyeberang +-pi); varian_batas_q1
+        # menambahkan kembaran -pi bila atan2 memberi +pi
+        jarak = min(K.jarak_sendi(v.q, q) for s in semua for v in K.varian_batas_q1(s))
         assert jarak < 1e-7
         n_uji += 1
     assert n_uji > 1500
@@ -136,6 +143,46 @@ def test_ik_q_ref_pilih_terdekat():
     p = (0.15, 0.10, 0.20)
     bawah = K.ik(p, 'bawah').q
     assert K.ik(p, 'atas', q_ref=bawah).q == bawah
+
+
+def test_jarak_sendi_tidak_membungkus_q1():
+    assert K.jarak_sendi((3.0, 0, 0), (-3.0, 0, 0)) == pytest.approx(6.0)
+
+
+def test_ik_q_ref_tanpa_bungkus_q1():
+    """q_ref di q1 = 3.0, target di arah q1 = -3.0. Dengan pembungkusan, solusi depan
+    tampak hanya 0.28 rad jauhnya, padahal joint1 harus berputar 6.0 rad. Tanpa
+    pembungkusan, solusi belakang (q1 = -3.0 + pi) yang lebih dekat dipilih."""
+    q_depan = (-3.0, 1.2, -1.0)
+    p = K.fk(q_depan)
+    q_ref = (3.0, 1.2, -1.0)
+    s = K.ik(p, q_ref=q_ref)
+    assert s.bahu == 'belakang'
+    assert s.q == pytest.approx((-3.0 + math.pi, math.pi - 1.2, 1.0), abs=1e-9)
+    assert K.jarak_sendi(s.q, q_ref) < K.jarak_sendi(q_depan, q_ref)
+    assert K.fk(s.q) == pytest.approx(p, abs=1e-9)
+
+
+def test_ik_q_ref_minimal_acak():
+    """Solusi terpilih selalu punya jarak_sendi (tanpa bungkus) terkecil di antara
+    semua solusi valid, termasuk kembaran q1 = -pi."""
+    for q_ref, q_tgt in zip(q_acak(300), q_acak(300)):
+        p = K.fk(q_tgt)
+        try:
+            s = K.ik(p, q_ref=q_ref)
+        except K.IKError:
+            continue
+        valid = [v for x in K.ik_semua(p, q_ref[0]) if x.dalam_batas
+                 for v in K.varian_batas_q1(x)]
+        assert K.jarak_sendi(s.q, q_ref) == pytest.approx(
+            min(K.jarak_sendi(v.q, q_ref) for v in valid), abs=1e-12)
+        assert K.dalam_batas(s.q)
+
+
+def test_ik_q1_tepat_pi_pilih_tanda_terdekat():
+    p = (-0.25, 0.0, 0.12)  # tepat di belakang: atan2 memberi +pi
+    assert K.ik(p, q_ref=(-3.1, 0.3, -0.5)).q[0] == pytest.approx(-math.pi)
+    assert K.ik(p, q_ref=(3.1, 0.3, -0.5)).q[0] == pytest.approx(math.pi)
 
 
 def test_ik_q1_dekat_pi():

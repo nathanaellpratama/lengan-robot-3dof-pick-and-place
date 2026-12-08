@@ -76,8 +76,7 @@ class DemoIK(Node):
                 t = 0.0
             self.bergerak = t < T_GERAK
             tujuan = list(self.solusi[self.idx].q)
-            # q1 lewat jalur terpendek
-            tujuan[0] = self.q_awal[0] + K.bungkus_sudut(tujuan[0] - self.q_awal[0])
+            # q1 TIDAK dibungkus: joint1 dibatasi [-pi, pi] dan tidak bisa menyeberang
             a = min(1.0, t / T_GERAK)
             self.q = [qa + a * (qt - qa) for qa, qt in zip(self.q_awal, tujuan)]
         js = JointState(name=['joint1', 'joint2', 'joint3'], position=self.q)
