@@ -8,7 +8,10 @@
 //   numerik error, sehingga tidak ada lonjakan saat referensi berubah.
 // - Referensi: trajektori (titik posisi/kecepatan/percepatan) yang dievaluasi di dalam
 //   loop ini, sinkron dengan fisika, supaya eksperimen bisa diulang persis.
-// - PID dan PID-fuzzy memakai kelas ini bersama; yang berbeda HANYA fungsi tentukan_gain().
+// - PID dan PID-fuzzy memakai kelas ini bersama; yang berbeda HANYA fungsi tentukan_gain():
+//   penentu_gain = "tetap" (gain konstan) atau "fuzzy" (gain dari tabel fuzzy, tahap 5).
+// - Opsional (skenario pnp_derau): kontroler membaca posisi/kecepatan dari model sensor berderau;
+//   log tetap mencatat keadaan asli simulator.
 #pragma once
 
 #include <array>
@@ -18,6 +21,8 @@
 #include <vector>
 
 #include "controller_interface/controller_interface.hpp"
+#include "lengan_kontroler/penjadwal_fuzzy.hpp"
+#include "lengan_kontroler/sensor_derau.hpp"
 #include "realtime_tools/realtime_buffer.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
 #include "trajectory_msgs/msg/joint_trajectory.hpp"
@@ -70,7 +75,9 @@ private:
   Gain tentukan_gain(int j, double e, double de) const;   // satu-satunya beda PID vs fuzzy
   Vek gravitasi(const Vek & q) const;                      // G(q), massa lengan saja
   void catat_log(double t, double t_ros, const Vek & qr, const Vek & qdr, const Vek & q, const Vek & qd,
-                 const Vek & tau, const Vek & tau_g, const std::array<Gain, N> & gain);
+                 const Vek & tau, const Vek & tau_g, const std::array<Gain, N> & gain,
+                 const Vek & q_ukur);
+  bool konfigurasi_fuzzy();
 
   // terima trajektori dari topik (di luar loop kontrol)
   void terima_trajektori(const trajectory_msgs::msg::JointTrajectory::SharedPtr msg);
@@ -81,6 +88,16 @@ private:
   bool kompensasi_gravitasi_ = true;
   double g_ = 9.81, m2_ = 0.3, m3_ = 0.2, l2_ = 0.2, c2_ = 0.1, c3_ = 0.075;
   int log_setiap_ = 10;
+
+  // penjadwal fuzzy (penentu_gain = "fuzzy")
+  bool fuzzy_ = false;
+  TabelFuzzy tabel_;
+  Vek norm_e_{}, norm_de_{};       // E_j = c E0_j, dE_j = omega E_j
+  std::array<double, 2> f_kp_{1.0, 1.0}, f_kd_{1.0, 1.0}, f_ki_{1.0, 1.0};  // batas faktor gain
+
+  // sensor berderau (opsional)
+  bool derau_ = false;
+  SensorDerau sensor_;
 
   // --- keadaan ---
   Vek integral_{};                 // I = integral(Ki*e dt), satuan N·m

@@ -30,7 +30,14 @@ T_DIAM = 0.5                               # s, diam di titik ambil/letak (waktu
 BEBAN_PENYETELAN = (0.05, 0.15)            # kg
 BEBAN_EVALUASI = (0.0, 0.1, 0.2)           # kg
 SKENARIO_PENYETELAN = ('setel_pnp', 'setel_step')
-SKENARIO_EVALUASI = ('tahan', 'step', 'pnp_kuintik', 'pnp_kubik')
+SKENARIO_EVALUASI = ('tahan', 'step', 'pnp_kuintik', 'pnp_kubik', 'pnp_derau')
+# hanya untuk memeriksa kode berjalan benar (bukan penyetelan, bukan evaluasi kinerja)
+SKENARIO_UJI_FUNGSI = ('uji_fungsi', 'uji_fungsi_derau')
+
+# Derau/kuantisasi sensor (dibekukan tahap 5 langkah 3): encoder 14-bit + Gaussian, kecepatan dari
+# beda mundur posisi terkuantisasi + tapis orde 1. Diterapkan di plugin pada nilai yang DIBACA
+# kontroler; metrik tetap dari keadaan asli simulator.
+DERAU = dict(aktif=True, bit=14, sigma=1.0e-4, tau_v=0.005, benih=2026)
 
 SKENARIO = {
     # syarat 4: G(q) saja (semua gain nol), lengan harus bertahan di HOME
@@ -48,6 +55,11 @@ SKENARIO = {
     'setel_pnp': dict(jenis='pnp', profil='kuintik', objek=(0.26, -0.08, 0.05),
                       tujuan=(0.10, 0.24, 0.04), tinggi=0.06),
     'setel_step': dict(jenis='step', target=(-0.25, 0.70, -1.20)),
+    # --- evaluasi dengan derau sensor (beban tetap 0.1 kg) ---
+    'pnp_derau': dict(jenis='pnp', profil='kuintik', beban=0.1, param=dict(derau=DERAU)),
+    # --- uji fungsi kode (galat besar -> gain di batas, lalu kembali nominal; derau saat diam) ---
+    'uji_fungsi': dict(jenis='step', target=(0.05, 0.55, -1.05)),
+    'uji_fungsi_derau': dict(jenis='tahan', durasi=3.0, param=dict(derau=DERAU)),
 }
 
 
@@ -71,6 +83,8 @@ class Rencana:
     param: dict = field(default_factory=dict)
     validasi: str = ''
     p_via: list = field(default_factory=list)
+    beban: float | None = None              # kg; None = ditentukan runner (--beban)
+    derau: bool = False                     # sensor berderau (syarat 'stabil' khusus derau)
 
 
 def titik_pnp(objek=OBJEK, tujuan=TUJUAN, tinggi=TINGGI_ATAS) -> tuple[list, list[bool], list[str]]:
@@ -87,6 +101,15 @@ def siapkan(nama: str, beban: float = 0.0) -> Rencana:
     """Bangun referensi skenario dan VALIDASI seluruh titiknya sebelum dijalankan.
     `beban` (kg di ujung) hanya mempengaruhi cek torsi model; referensinya sama untuk semua beban."""
     s = SKENARIO[nama]
+    if s.get('beban') is not None:
+        beban = s['beban']                  # skenario dengan beban tetap (mis. pnp_derau)
+    r = _siapkan(nama, s, beban)
+    r.beban = s.get('beban')
+    r.derau = bool(s.get('param', {}).get('derau', {}).get('aktif', False))
+    return r
+
+
+def _siapkan(nama: str, s: dict, beban: float) -> Rencana:
     param = dict(s.get('param', {}))
     if s['jenis'] == 'tahan':
         return Rencana(nama, 'tahan', None, s['durasi'], [], param, 'tanpa gerak (tahan HOME)')

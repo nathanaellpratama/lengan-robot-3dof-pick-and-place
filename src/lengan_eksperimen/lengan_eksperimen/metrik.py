@@ -9,8 +9,11 @@ import numpy as np
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import validasi as V
 
+# q, qd = keadaan ASLI simulator; qu = posisi yang dibaca kontroler (= q bila derau mati).
+# Kolom qu ditambahkan di tahap 5 (di akhir, sehingga CSV lama 33 kolom tetap terbaca).
 KOLOM = (['t', 't_dinding', 't_ros']
-         + [f'{n}{j}' for n in ('qr', 'qdr', 'q', 'qd', 'tau', 'tau_g', 'integral', 'kp', 'ki', 'kd')
+         + [f'{n}{j}' for n in ('qr', 'qdr', 'q', 'qd', 'tau', 'tau_g', 'integral', 'kp', 'ki', 'kd',
+                                'qu')
             for j in (1, 2, 3)])
 IDX = {k: i for i, k in enumerate(KOLOM)}
 
@@ -24,6 +27,10 @@ TOL_GRIPPER = 1e-3       # m, galat ujung di akhir masa diam ambil/letak (saat g
 TOL_HOME = 1e-3          # m, galat ujung di akhir rekaman
 STABIL_GALAT = 1e-3      # rad, rentang (maks - min) galat sendi pada 0.5 s terakhir
 STABIL_QD = 1e-2         # rad/s, kecepatan sendi maks pada 0.5 s terakhir
+# Khusus skenario sensor berderau (keputusan pengguna 2026-12-08): lengan bergetar halus akibat
+# derau torsi sehingga |qd| maks tidak bermakna; dipakai RMS qd dan rentang POSISI asli
+STABIL_QD_RMS_DERAU = 2e-2   # rad/s, RMS kecepatan sendi (asli) pada 0.5 s terakhir
+STABIL_Q_RENTANG_DERAU = 1e-3  # rad, rentang posisi sendi (asli) pada 0.5 s terakhir
 
 
 def kolom(data, nama):
@@ -137,6 +144,8 @@ def hitung(data, rencana, tau_maks=5.0):
                         galat_maks_05s_rad=np.abs(qr[ma] - q[ma]).max(axis=0),
                         galat_rentang_05s_rad=np.ptp(qr[ma] - q[ma], axis=0),
                         qd_maks_05s=np.abs(kolom(data, 'qd')[ma]).max(axis=0),
+                        qd_rms_05s=np.sqrt((kolom(data, 'qd')[ma] ** 2).mean(axis=0)),
+                        q_rentang_05s_rad=np.ptp(q[ma], axis=0),
                         integral=kolom(data, 'integral')[-1])
 
     # --- titik henti: overshoot dan settling time ---
@@ -152,24 +161,30 @@ def hitung(data, rencana, tau_maks=5.0):
         langgar += not hv.aman
     out['jalur_aktual'] = dict(z_min_mm=1000 * z_min, celah_kolom_min_mm=1000 * celah,
                                pose_tak_aman=int(langgar))
-    out['keberhasilan'] = keberhasilan(out)
+    out['keberhasilan'] = keberhasilan(out, getattr(rencana, 'derau', False))
     return out
 
 
-def keberhasilan(m):
+def keberhasilan(m, derau: bool = False):
     """Run dianggap berhasil bila SEMUA syarat terpenuhi (syarat yang tidak berlaku dilewati):
     jalur aktual aman, galat ujung di akhir masa diam ambil/letak <= TOL_GRIPPER, galat ujung
     akhir <= TOL_HOME, dan stabil (0.5 s terakhir: rentang galat <= STABIL_GALAT dan |qd| <=
-    STABIL_QD, yaitu tidak berosilasi atau menyimpang)."""
+    STABIL_QD, yaitu tidak berosilasi atau menyimpang). Skenario berderau: rentang posisi asli
+    <= STABIL_Q_RENTANG_DERAU dan RMS qd asli <= STABIL_QD_RMS_DERAU (qd maks tetap dilaporkan)."""
     syarat = {'jalur_aman': m['jalur_aktual']['pose_tak_aman'] == 0}
     for h in m['henti']:
         if h['nama'] in ('ambil', 'letak'):
             syarat[f"gripper_{h['nama']}"] = h['galat_ujung_akhir_mm'] <= 1000 * TOL_GRIPPER
     syarat['akhir'] = m['akhir']['galat_ujung_mm'] <= 1000 * TOL_HOME
-    syarat['stabil'] = bool((m['akhir']['galat_rentang_05s_rad'] <= STABIL_GALAT).all()
-                            and (m['akhir']['qd_maks_05s'] <= STABIL_QD).all())
+    if derau:
+        syarat['stabil'] = bool((m['akhir']['q_rentang_05s_rad'] <= STABIL_Q_RENTANG_DERAU).all()
+                                and (m['akhir']['qd_rms_05s'] <= STABIL_QD_RMS_DERAU).all())
+    else:
+        syarat['stabil'] = bool((m['akhir']['galat_rentang_05s_rad'] <= STABIL_GALAT).all()
+                                and (m['akhir']['qd_maks_05s'] <= STABIL_QD).all())
     syarat = {k: bool(v) for k, v in syarat.items()}
-    return dict(syarat=syarat, berhasil=all(syarat.values()))
+    return dict(syarat=syarat, berhasil=all(syarat.values()),
+                syarat_stabil='derau (RMS qd, rentang q)' if derau else 'standar (rentang galat, qd maks)')
 
 
 def ringkas_angka(daftar):

@@ -231,3 +231,29 @@ def test_skenario_penyetelan_terpisah_dari_evaluasi():
     for n in S.SKENARIO_PENYETELAN:
         for b in S.BEBAN_PENYETELAN:
             assert S.siapkan(n, b).validasi.startswith(('AMAN', 'garis'))
+
+
+def test_syarat_stabil_khusus_derau():
+    """pnp_derau: RMS qd <= 0.02 dan rentang q asli <= 1 mrad; skenario lain: syarat lama."""
+    r = S.siapkan('pnp_derau')
+    assert r.derau and r.beban == 0.1 and r.param['derau']['bit'] == 14
+    assert not S.siapkan('pnp_kuintik').derau
+    d = _data_sintetis(r)
+    t = M.kolom(d, 't')
+    qd = np.zeros((len(t), 3))
+    qd[:, 2] = 0.03 * np.sign(np.sin(2 * np.pi * 50 * t))      # getar halus: |qd| maks 0.03, RMS 0.03
+    for j in range(3):
+        d[:, M.IDX[f'qd{j + 1}']] = qd[:, j]
+    m = M.hitung(d, r)
+    assert not m['keberhasilan']['syarat']['stabil']           # RMS 0.03 > 0.02
+    d[:, M.IDX['qd3']] *= 0.5                                   # RMS 0.015, maks 0.015
+    m = M.hitung(d, r)
+    assert m['keberhasilan']['syarat']['stabil']
+    assert m['akhir']['qd_maks_05s'][2] == pytest.approx(0.015)  # qd maks tetap dilaporkan
+    # syarat lama untuk data yang sama (bukan derau) gagal karena |qd| maks 0.015 > 0.01
+    r2 = S.siapkan('pnp_kuintik')
+    assert not M.hitung(d, r2)['keberhasilan']['syarat']['stabil']
+
+
+def test_derau_dan_uji_fungsi_tidak_tumpang_tindih():
+    assert not set(S.SKENARIO_UJI_FUNGSI) & (set(S.SKENARIO_PENYETELAN) | set(S.SKENARIO_EVALUASI))

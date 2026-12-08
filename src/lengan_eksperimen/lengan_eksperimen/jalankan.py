@@ -210,6 +210,8 @@ def ringkas_skenario(metrik_runs, data_runs):
     R['akhir_galat_rad'] = ambil(lambda m: m['akhir']['galat_rad'])
     R['akhir_galat_maks_05s_rad'] = ambil(lambda m: m['akhir']['galat_maks_05s_rad'])
     R['akhir_qd_maks_05s'] = ambil(lambda m: m['akhir']['qd_maks_05s'])
+    R['akhir_qd_rms_05s'] = ambil(lambda m: m['akhir']['qd_rms_05s'])
+    R['akhir_q_rentang_05s_rad'] = ambil(lambda m: m['akhir']['q_rentang_05s_rad'])
     R['akhir_integral'] = ambil(lambda m: m['akhir']['integral'])
     hen = {}
     for k, h in enumerate(metrik_runs[0]['henti']):
@@ -253,7 +255,9 @@ def tulis_markdown(folder: Path, label, param, hasil, beban=0.0):
               f"- jalur aktual: z terendah (mm) {fmt(R['z_min_aktual_mm'], d=1)}",
               f"- akhir rekaman: galat (mrad) {fmt(R['akhir_galat_rad'], 1000, d=4)}; "
               f"0.5 s terakhir: galat maks (mrad) {fmt(R['akhir_galat_maks_05s_rad'], 1000, d=4)}, "
-              f"|qd| maks (rad/s) {fmt(R['akhir_qd_maks_05s'], d=5)}; integral akhir (N·m) "
+              f"|qd| maks (rad/s) {fmt(R['akhir_qd_maks_05s'], d=5)}, RMS qd (rad/s) "
+              f"{fmt(R['akhir_qd_rms_05s'], d=5)}, rentang q (mrad) {fmt(R['akhir_q_rentang_05s_rad'], 1000, d=4)}; "
+              f"integral akhir (N·m) "
               f"{fmt(R['akhir_integral'], d=4)}",
               f"- loop: frekuensi {fmt(R['frekuensi_hz'], d=1)} Hz, RTF {fmt(R['rtf'], d=4)}, "
               f"std waktu dinding per langkah {fmt(R['dinding_std_ms'], d=3)} ms (maks {fmt(R['dinding_maks_ms'], d=2)} ms)",
@@ -354,20 +358,23 @@ def main(argv=None):
     hasil, gagal = {}, []
     for nama in a.skenario:
         rencana = S.siapkan(nama, a.beban)         # validasi seluruh titik dulu
+        beban = a.beban if rencana.beban is None else rencana.beban
+        if beban != a.beban:
+            print(f'   catatan: {nama} memakai beban tetap {beban} kg (bukan --beban {a.beban})', flush=True)
         param = {**dasar, **rencana.param}
         print(f'== {nama}: {rencana.validasi}', flush=True)
         folder = akar / nama
         metrik_runs, data_runs = [], []
         for i in range(1, a.ulang + 1):
             try:
-                data, cek = jalankan_satu(rencana, param, folder, i, a.gui, a.beban)
+                data, cek = jalankan_satu(rencana, param, folder, i, a.gui, beban)
             except RuntimeError as ex:
                 print(f'   run {i}: GAGAL: {ex}', flush=True)
                 gagal.append(f'{nama} run {i}: {ex}')
                 continue
             m = M.hitung(data, rencana)
             m['cek'] = cek
-            m['beban_kg'] = a.beban
+            m['beban_kg'] = beban
             metrik_runs.append(m)
             data_runs.append(data)
             pl = m['pelacakan']

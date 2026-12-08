@@ -1,6 +1,6 @@
 // Implementasi KontrolerSendi. Alur tiap langkah fisika (1 ms), lihat update():
 //   1. baca q, qd           2. referensi qr, qdr dari trajektori
-//   3. error e, de          4. gain (tetap untuk PID; nanti fuzzy)
+//   3. error e, de          4. gain (tetap, atau fuzzy dari tabel)
 //   5. G(q)                 6. PID + saturasi + anti-windup
 //   7. tulis torsi          8. log
 #include "lengan_kontroler/kontroler_sendi.hpp"
@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ament_index_cpp/get_package_share_directory.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
 namespace lengan_kontroler
@@ -20,8 +21,9 @@ using controller_interface::interface_configuration_type;
 // Kolom log (satu baris per langkah):
 //   t (waktu kontroler, s sejak aktif), t_dinding (s sejak aktif), t_ros (label waktu ROS dari
 //   controller_manager, hanya untuk pemeriksaan), qr[3], qdr[3], q[3], qd[3], tau[3], tau_g[3],
-//   integral[3], kp[3], ki[3], kd[3]
-constexpr int KOLOM_LOG = 3 + 10 * N;  // 3 waktu + 7 vektor + 3 gain
+//   integral[3], kp[3], ki[3], kd[3], qu[3] (posisi yang dibaca kontroler; = q bila tanpa derau)
+// q dan qd adalah keadaan ASLI simulator.
+constexpr int KOLOM_LOG = 3 + 11 * N;  // 3 waktu + 7 vektor + 3 gain + q terukur
 
 // ---------------------------------------------------------------- interpolasi trajektori
 void interpolasi(const Titik & a, const Titik & b, double s, Vek & q, Vek & qd)
@@ -66,6 +68,20 @@ CallbackReturn KontrolerSendi::on_init()
   auto_declare<double>("gravitasi.c2", 0.1);
   auto_declare<double>("gravitasi.c3", 0.075);
   auto_declare<int>("log_setiap", 10);
+  // penjadwal fuzzy (tahap 5); nilai dibekukan di docs/penjelasan.md
+  auto_declare<std::string>("fuzzy.tabel", "");          // "" = config/fuzzy_tabel.txt
+  auto_declare<std::vector<double>>("fuzzy.E0", {1.82e-3, 2.73e-3, 7.79e-3});
+  auto_declare<double>("fuzzy.c", 1.0);
+  auto_declare<double>("fuzzy.omega", 30.0);
+  auto_declare<std::vector<double>>("fuzzy.faktor_kp", {1.0, 1.5});
+  auto_declare<std::vector<double>>("fuzzy.faktor_kd", {1.0, 2.0});
+  auto_declare<std::vector<double>>("fuzzy.faktor_ki", {0.5, 1.0});
+  // sensor berderau (skenario pnp_derau)
+  auto_declare<bool>("derau.aktif", false);
+  auto_declare<int>("derau.bit", 14);
+  auto_declare<double>("derau.sigma", 1.0e-4);
+  auto_declare<double>("derau.tau_v", 0.005);
+  auto_declare<int>("derau.benih", 2026);
   return CallbackReturn::SUCCESS;
 }
 
@@ -77,11 +93,13 @@ CallbackReturn KontrolerSendi::on_configure(const rclcpp_lifecycle::State &)
     RCLCPP_ERROR(node->get_logger(), "parameter 'joints' harus berisi %d sendi", N);
     return CallbackReturn::ERROR;
   }
-  if (node->get_parameter("penentu_gain").as_string() != "tetap") {
-    RCLCPP_ERROR(node->get_logger(), "penentu_gain '%s' belum ada (tahap 4: 'tetap')",
-                 node->get_parameter("penentu_gain").as_string().c_str());
+  const auto penentu = node->get_parameter("penentu_gain").as_string();
+  if (penentu != "tetap" && penentu != "fuzzy") {
+    RCLCPP_ERROR(node->get_logger(), "penentu_gain '%s' tidak dikenal ('tetap' atau 'fuzzy')",
+                 penentu.c_str());
     return CallbackReturn::ERROR;
   }
+  fuzzy_ = (penentu == "fuzzy");
   // salin vektor parameter ke array 3 elemen
   auto ambil = [&](const std::string & nama, Vek & tujuan) {
     auto v = node->get_parameter(nama).as_double_array();
@@ -101,6 +119,18 @@ CallbackReturn KontrolerSendi::on_configure(const rclcpp_lifecycle::State &)
   c2_ = node->get_parameter("gravitasi.c2").as_double();
   c3_ = node->get_parameter("gravitasi.c3").as_double();
   log_setiap_ = std::max(1, static_cast<int>(node->get_parameter("log_setiap").as_int()));
+  if (fuzzy_ && !konfigurasi_fuzzy()) return CallbackReturn::ERROR;
+  derau_ = node->get_parameter("derau.aktif").as_bool();
+  if (derau_) {
+    ParamDerau pd;
+    pd.bit = static_cast<int>(node->get_parameter("derau.bit").as_int());
+    pd.sigma = node->get_parameter("derau.sigma").as_double();
+    pd.tau_v = node->get_parameter("derau.tau_v").as_double();
+    pd.benih = node->get_parameter("derau.benih").as_int();
+    sensor_.atur(pd);
+    RCLCPP_INFO(node->get_logger(), "sensor berderau: %d bit (%.4g rad), sigma %.3g rad, tau_v %.3g s, benih %ld",
+                pd.bit, sensor_.resolusi(), pd.sigma, pd.tau_v, pd.benih);
+  }
 
   pub_log_ = node->create_publisher<std_msgs::msg::Float64MultiArray>(
     "~/log", rclcpp::QoS(1000).reliable());
@@ -110,10 +140,57 @@ CallbackReturn KontrolerSendi::on_configure(const rclcpp_lifecycle::State &)
     [this](const trajectory_msgs::msg::JointTrajectory::SharedPtr msg) { terima_trajektori(msg); });
 
   RCLCPP_INFO(node->get_logger(),
-              "kp=[%.3g %.3g %.3g] ki=[%.3g %.3g %.3g] kd=[%.3g %.3g %.3g] G(q)=%s",
+              "kp=[%.3g %.3g %.3g] ki=[%.3g %.3g %.3g] kd=[%.3g %.3g %.3g] G(q)=%s gain=%s",
               kp_[0], kp_[1], kp_[2], ki_[0], ki_[1], ki_[2], kd_[0], kd_[1], kd_[2],
-              kompensasi_gravitasi_ ? "aktif" : "mati");
+              kompensasi_gravitasi_ ? "aktif" : "mati", penentu.c_str());
   return CallbackReturn::SUCCESS;
+}
+
+bool KontrolerSendi::konfigurasi_fuzzy()
+{
+  auto node = get_node();
+  std::string path = node->get_parameter("fuzzy.tabel").as_string();
+  if (path.empty()) {
+    path = ament_index_cpp::get_package_share_directory("lengan_kontroler") + "/config/fuzzy_tabel.txt";
+  }
+  std::string galat;
+  if (!tabel_.muat(path, galat)) {
+    RCLCPP_ERROR(node->get_logger(), "tabel fuzzy: %s", galat.c_str());
+    return false;
+  }
+  const auto e0 = node->get_parameter("fuzzy.E0").as_double_array();
+  const double c = node->get_parameter("fuzzy.c").as_double();
+  const double omega = node->get_parameter("fuzzy.omega").as_double();
+  if (e0.size() != N || c <= 0.0 || omega <= 0.0) {
+    RCLCPP_ERROR(node->get_logger(), "fuzzy.E0 harus %d nilai, fuzzy.c dan fuzzy.omega > 0", N);
+    return false;
+  }
+  for (int j = 0; j < N; ++j) {
+    if (e0[j] <= 0.0) {
+      RCLCPP_ERROR(node->get_logger(), "fuzzy.E0 harus positif");
+      return false;
+    }
+    norm_e_[j] = c * e0[j];
+    norm_de_[j] = omega * norm_e_[j];
+  }
+  auto batas = [&](const std::string & nama, std::array<double, 2> & f) {
+    const auto v = node->get_parameter(nama).as_double_array();
+    if (v.size() != 2 || v[0] > v[1]) return false;
+    f = {v[0], v[1]};
+    return true;
+  };
+  if (!batas("fuzzy.faktor_kp", f_kp_) || !batas("fuzzy.faktor_kd", f_kd_) ||
+      !batas("fuzzy.faktor_ki", f_ki_))
+  {
+    RCLCPP_ERROR(node->get_logger(), "fuzzy.faktor_* harus [bawah, atas]");
+    return false;
+  }
+  RCLCPP_INFO(node->get_logger(),
+              "fuzzy: tabel %dx%d, E=[%.4g %.4g %.4g] rad, dE=[%.4g %.4g %.4g] rad/s, "
+              "Kp x[%.2f,%.2f] Kd x[%.2f,%.2f] Ki x[%.2f,%.2f]",
+              tabel_.n(), tabel_.n(), norm_e_[0], norm_e_[1], norm_e_[2], norm_de_[0], norm_de_[1],
+              norm_de_[2], f_kp_[0], f_kp_[1], f_kd_[0], f_kd_[1], f_ki_[0], f_ki_[1]);
+  return true;
 }
 
 InterfaceConfiguration KontrolerSendi::command_interface_configuration() const
@@ -148,6 +225,7 @@ CallbackReturn KontrolerSendi::on_activate(const rclcpp_lifecycle::State &)
   for (int j = 0; j < N; ++j) (void)command_interfaces_[j].set_value(tg[j]);
   traj_.reset();
   traj_baru_.writeFromNonRT(nullptr);
+  if (derau_) sensor_.reset();     // deretan derau sama di setiap aktivasi/run
   baris_log_ = 0;
   t_dinding_0_ = std::chrono::steady_clock::now();
   RCLCPP_INFO(get_node()->get_logger(), "aktif, menahan q = [%.4f %.4f %.4f]", q[0], q[1], q[2]);
@@ -171,9 +249,11 @@ controller_interface::return_type KontrolerSendi::update(
   const double dt = dt_;
   const double t = static_cast<double>(++langkah_) * dt;
 
-  // 1. baca state
+  // 1. baca state (asli simulator), lalu yang dibaca kontroler: asli, atau dari sensor berderau
   Vek q, qd;
   if (!baca_state(q, qd)) return controller_interface::return_type::ERROR;
+  Vek qu = q, qdu = qd;
+  if (derau_) sensor_.ukur(q, dt, qu, qdu);
 
   // 2. referensi
   Vek qr, qdr;
@@ -182,12 +262,12 @@ controller_interface::return_type KontrolerSendi::update(
   Vek tau{}, tau_g{};
   std::array<Gain, N> gain{};
   // 5. kompensasi gravitasi (massa lengan saja)
-  if (kompensasi_gravitasi_) tau_g = gravitasi(q);
+  if (kompensasi_gravitasi_) tau_g = gravitasi(qu);
 
   for (int j = 0; j < N; ++j) {
     // 3. error posisi dan error kecepatan (tanpa turunan numerik)
-    const double e = qr[j] - q[j];
-    const double de = qdr[j] - qd[j];
+    const double e = qr[j] - qu[j];
+    const double de = qdr[j] - qdu[j];
 
     // 4. gain
     gain[j] = tentukan_gain(j, e, de);
@@ -210,7 +290,7 @@ controller_interface::return_type KontrolerSendi::update(
   }
 
   // 8. log
-  catat_log(t, time.seconds(), qr, qdr, q, qd, tau, tau_g, gain);
+  catat_log(t, time.seconds(), qr, qdr, q, qd, tau, tau_g, gain, qu);
   return controller_interface::return_type::OK;
 }
 
@@ -260,11 +340,18 @@ void KontrolerSendi::hitung_referensi_dari(
   interpolasi(p[k], p[k + 1], s - p[k].t, qr, qdr);
 }
 
-Gain KontrolerSendi::tentukan_gain(int j, double /*e*/, double /*de*/) const
+Gain KontrolerSendi::tentukan_gain(int j, double e, double de) const
 {
-  // PID: gain tetap. Tahap 5 (PID-fuzzy) mengganti HANYA fungsi ini dengan
-  // penjadwalan gain dari tabel fuzzy berdasarkan e dan de.
-  return Gain{kp_[j], ki_[j], kd_[j]};
+  // PID tetap: gain konstan dari parameter
+  if (!fuzzy_) return Gain{kp_[j], ki_[j], kd_[j]};
+  // PID-fuzzy: e dan de dinormalisasi, tabel fuzzy memberi (kp', kd', ki') di [0, 1],
+  // lalu dipetakan ke faktor gain di antara batasnya (x gain nominal = kp_, ki_, kd_).
+  // Ki hanya mengubah LAJU integral (integral disimpan dalam satuan torsi), jadi perubahan Ki
+  // tidak membuat torsi melompat.
+  const auto k = tabel_.evaluasi(e / norm_e_[j], de / norm_de_[j]);
+  return Gain{kp_[j] * (f_kp_[0] + (f_kp_[1] - f_kp_[0]) * k[0]),
+              ki_[j] * (f_ki_[0] + (f_ki_[1] - f_ki_[0]) * k[2]),
+              kd_[j] * (f_kd_[0] + (f_kd_[1] - f_kd_[0]) * k[1])};
 }
 
 Vek KontrolerSendi::gravitasi(const Vek & q) const
@@ -279,7 +366,7 @@ Vek KontrolerSendi::gravitasi(const Vek & q) const
 
 void KontrolerSendi::catat_log(
   double t, double t_ros, const Vek & qr, const Vek & qdr, const Vek & q, const Vek & qd, const Vek & tau,
-  const Vek & tau_g, const std::array<Gain, N> & gain)
+  const Vek & tau_g, const std::array<Gain, N> & gain, const Vek & q_ukur)
 {
   // Beberapa baris dikumpulkan lalu dikirim sekaligus (mis. 10 baris = 100 pesan/s).
   // Catatan: publish di dalam update tidak real-time-safe; cukup untuk simulasi.
@@ -296,6 +383,7 @@ void KontrolerSendi::catat_log(
   for (int j = 0; j < N; ++j) b[i++] = gain[j].kp;
   for (int j = 0; j < N; ++j) b[i++] = gain[j].ki;
   for (int j = 0; j < N; ++j) b[i++] = gain[j].kd;
+  for (int j = 0; j < N; ++j) b[i++] = q_ukur[j];
   if (++baris_log_ == log_setiap_) {
     pub_log_->publish(pesan_log_);
     baris_log_ = 0;

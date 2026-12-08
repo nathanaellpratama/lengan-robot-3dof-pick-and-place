@@ -20,5 +20,6 @@ setup(
         'jalankan = lengan_eksperimen.jalankan:main',
         'tuning = lengan_eksperimen.tuning:main',
         'kirim = lengan_eksperimen.kirim:main',
+        'buat_tabel_fuzzy = lengan_eksperimen.fuzzy:main',
     ]},
 )

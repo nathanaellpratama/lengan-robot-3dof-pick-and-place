@@ -13,7 +13,7 @@ controller_manager:
 kontroler_sendi:
   ros__parameters:
     joints: [joint1, joint2, joint3]
-    penentu_gain: tetap          # tahap 5: fuzzy
+    penentu_gain: tetap          # tetap (PID) atau fuzzy (PID-fuzzy, tahap 5)
     # Gain PID per sendi [joint1, joint2, joint3]; cara tuning di docs/penjelasan.md:
     # penempatan kutub (s + w)^3 dengan w = 30 rad/s dan M_jj maksimum sepanjang lintasan
     # pick and place:  ros2 run lengan_eksperimen tuning --omega 30 30 30
@@ -30,3 +30,20 @@ kontroler_sendi:
       c2: 0.10                   # m, pusat massa link2 dari sendi bahu
       c3: 0.075                  # m, pusat massa link3 dari sendi siku
     log_setiap: 10               # baris per pesan ~/log
+    # PID-fuzzy (dipakai bila penentu_gain: fuzzy); nilai dibekukan di docs/penjelasan.md tahap 5.
+    # Tabel dibuat oleh: ros2 run lengan_eksperimen buat_tabel_fuzzy
+    fuzzy:
+      tabel: ""                  # "" = config/fuzzy_tabel.txt paket ini
+      E0: [1.82e-3, 2.73e-3, 7.79e-3]   # rad, galat maks PID tetap di setel_pnp 0.15 kg
+      c: 1.0                     # skala normalisasi (dipilih di langkah 6 dari skenario penyetelan)
+      omega: 30.0                # rad/s, dE = omega * c * E0
+      faktor_kp: [1.0, 1.5]      # x kp
+      faktor_kd: [1.0, 2.0]      # x kd
+      faktor_ki: [0.5, 1.0]      # x ki
+    # Sensor berderau (skenario pnp_derau); mati secara bawaan
+    derau:
+      aktif: false
+      bit: 14                    # encoder absolut, resolusi 2 pi / 2^14 rad
+      sigma: 1.0e-4              # rad, derau Gaussian sebelum kuantisasi
+      tau_v: 0.005               # s, tapis kecepatan orde 1
+      benih: 2026
