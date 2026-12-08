@@ -44,11 +44,13 @@ def gain(omega, M, rho=1.0, B=D.B_SENDI):
                 kd=np.maximum((2 + rho) * M * omega - B, 0.0))
 
 
-def simulasi(param, rencana, dt=0.001, sub=2):
+def simulasi(param, rencana, dt=0.001, sub=2, beban=0.0, langkah_pertama_nol=False):
     """Loop tertutup pada MODEL dinamika (tervalidasi tahap 3) dengan algoritma yang sama
     dengan plugin C++: tau = G(q) + Kp e + I + Kd de, saturasi, anti-windup integrasi
     bersyarat, kecepatan dibatasi 3 rad/s seperti Gazebo. Mengembalikan array log (kolom
-    metrik.KOLOM) supaya metrik dihitung dengan fungsi yang sama."""
+    metrik.KOLOM) supaya metrik dihitung dengan fungsi yang sama.
+    `beban` (kg di ujung) hanya ada di plant; G(q) kontroler tetap tanpa beban.
+    langkah_pertama_nol=True meniru Gazebo: langkah fisika pertama berjalan tanpa torsi."""
     from . import metrik as M
     kp, ki, kd = (np.asarray(param[k], float) for k in ('kp', 'ki', 'kd'))
     pakai_g = param.get('kompensasi_gravitasi', True)
@@ -74,8 +76,9 @@ def simulasi(param, rencana, dt=0.001, sub=2):
         tau = np.clip(tg + kp * e + I + kd * de, -tmax, tmax)
         out[k - 1] = np.concatenate([[t, t, t], qr, qdr, q, qd, tau, tg, I, kp, ki, kd])
         h = dt / sub
+        tau_fisika = np.zeros(3) if (k == 1 and langkah_pertama_nol) else tau
         for _ in range(sub):                       # integrasi semi-implisit Euler
-            qd = np.clip(qd + h * D.percepatan(q, qd, tau), -3.0, 3.0)
+            qd = np.clip(qd + h * D.percepatan(q, qd, tau_fisika, beban), -3.0, 3.0)
             q = q + h * qd
     return out
 

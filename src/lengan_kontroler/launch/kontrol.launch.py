@@ -2,6 +2,7 @@
 
     ros2 launch lengan_kontroler kontrol.launch.py                       # GUI
     ros2 launch lengan_kontroler kontrol.launch.py gui:=false params_kontroler:=/path/gain.yaml
+    ros2 launch lengan_kontroler kontrol.launch.py massa_beban:=0.2     # beban 0.2 kg di ujung
 
 Trajektori dikirim ke /kontroler_sendi/trajektori (trajectory_msgs/JointTrajectory),
 log 1 kHz di /kontroler_sendi/log (lihat docs/penjelasan.md tahap 4).
@@ -18,7 +19,7 @@ from launch.substitutions import LaunchConfiguration
 def generate_launch_description():
     yaml = os.path.join(get_package_share_directory('lengan_kontroler'), 'config', 'kontroler.yaml')
     gazebo = os.path.join(get_package_share_directory('lengan_gazebo'), 'launch', 'gazebo.launch.py')
-    arg = ['gui', 'rviz', 'q1_awal', 'q2_awal', 'q3_awal', 'params_kontroler']
+    arg = ['gui', 'rviz', 'q1_awal', 'q2_awal', 'q3_awal', 'params_kontroler', 'massa_beban']
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='false'),
@@ -26,6 +27,7 @@ def generate_launch_description():
         DeclareLaunchArgument('q2_awal', default_value='0.5'),
         DeclareLaunchArgument('q3_awal', default_value='-1.0'),
         DeclareLaunchArgument('params_kontroler', default_value=''),
+        DeclareLaunchArgument('massa_beban', default_value='0.0'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(gazebo),
             launch_arguments=[(a, LaunchConfiguration(a)) for a in arg] + [

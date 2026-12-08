@@ -3,6 +3,7 @@
     ros2 run lengan_eksperimen jalankan --ulang 3                       # semua skenario
     ros2 run lengan_eksperimen jalankan --skenario step pnp_kuintik --ulang 5
     ros2 run lengan_eksperimen jalankan --gain gain_coba.yaml --label coba   # tuning
+    ros2 run lengan_eksperimen jalankan --beban 0.2 --keluaran ~/ros2_ws/hasil/tahap5 --label pid_m0.2
 
 Setiap run memakai Gazebo BARU (tanpa GUI), sehingga semua run mulai dari keadaan yang sama.
 Hasil: ~/ros2_ws/hasil/tahap4/<label>/<skenario>/run<i>.csv, metrik.json, ringkasan.md.
@@ -35,12 +36,12 @@ class Gazebo:
     """Satu proses `ros2 launch lengan_kontroler kontrol.launch.py` dalam process group sendiri,
     dengan GZ_PARTITION unik (transport Gazebo tidak dipisahkan oleh ROS_DOMAIN_ID)."""
 
-    def __init__(self, params_yaml: Path, log: Path, gui: bool = False):
+    def __init__(self, params_yaml: Path, log: Path, gui: bool = False, beban: float = 0.0):
         env = dict(os.environ, GZ_PARTITION=f'eksperimen_{os.getpid()}_{time.time_ns()}')
         self.f = open(log, 'w')
         self.p = subprocess.Popen(
             ['ros2', 'launch', 'lengan_kontroler', 'kontrol.launch.py', f'gui:={str(gui).lower()}',
-             f'params_kontroler:={params_yaml}'],
+             f'params_kontroler:={params_yaml}', f'massa_beban:={beban}'],
             stdout=self.f, stderr=subprocess.STDOUT, env=env, start_new_session=True)
 
     def tutup(self):
@@ -114,14 +115,14 @@ def gain_bawaan() -> dict:
     return {k: p[k] for k in ('kp', 'ki', 'kd', 'kompensasi_gravitasi', 'penentu_gain')}
 
 
-def jalankan_satu(rencana: S.Rencana, param: dict, folder: Path, i: int, gui=False):
+def jalankan_satu(rencana: S.Rencana, param: dict, folder: Path, i: int, gui=False, beban=0.0):
     folder.mkdir(parents=True, exist_ok=True)
     fp = folder / 'param_kontroler.yaml'
     fp.write_text(yaml.safe_dump({NAMA_KONTROLER: {'ros__parameters': param}}))
     # node perekam baru di setiap run: node yang hidup sepanjang suite berhenti menerima log
     # setelah beberapa kali Gazebo/controller_manager dibuat ulang (discovery DDS)
     rek = Perekam()
-    gz = Gazebo(fp, folder / f'run{i}_launch.log', gui)
+    gz = Gazebo(fp, folder / f'run{i}_launch.log', gui, beban)
     try:
         if not rek.spin_sampai(lambda: len(rek.baris) > 0, 120):
             raise RuntimeError('kontroler tidak aktif dalam 120 s (lihat log launch)')
@@ -177,6 +178,12 @@ def fmt(r, skala=1.0, d=2):
     return ' / '.join('–' if np.isnan(a) else f'{a:.{d}f} ± {s:.{d}f}' for a, s in zip(rata, std))
 
 
+def fmt_settling(r, n_gagal, nrun, jendela):
+    if n_gagal:
+        return f'> {jendela:.2f} s ({n_gagal}/{nrun})'
+    return fmt(r, d=3)
+
+
 def ringkas_skenario(metrik_runs, data_runs):
     R = {}
     ambil = lambda f: M.ringkas_angka([f(m) for m in metrik_runs])  # noqa: E731
@@ -186,19 +193,36 @@ def ringkas_skenario(metrik_runs, data_runs):
     R['galat_ujung_maks_mm'] = ambil(lambda m: m['pelacakan']['galat_ujung_maks_mm'])
     R['torsi_maks'] = ambil(lambda m: m['torsi']['maks'])
     R['persen_jenuh'] = ambil(lambda m: m['torsi']['persen_jenuh'])
+    R['torsi_rms'] = ambil(lambda m: m['torsi']['rms'])
+    R['lompatan_torsi_maks'] = ambil(lambda m: m['torsi']['lompatan_maks'])
+    R['variasi_torsi_per_s'] = ambil(lambda m: m['torsi']['variasi_per_s'])
+    R['berhasil'] = dict(jumlah=int(sum(m['keberhasilan']['berhasil'] for m in metrik_runs)),
+                         dari=len(metrik_runs),
+                         gagal=sorted({k for m in metrik_runs
+                                       for k, v in m['keberhasilan']['syarat'].items() if not v}))
     R['awal_dev_ujung_mm'] = ambil(lambda m: m['awal']['dev_ujung_maks_mm'])
+    R['awal_lompatan_torsi'] = ambil(lambda m: m['awal']['lompatan_torsi_maks'])
     R['rtf'] = ambil(lambda m: m['loop']['rtf'])
     R['dinding_std_ms'] = ambil(lambda m: m['loop']['dinding_per_langkah_ms']['std'])
     R['dinding_maks_ms'] = ambil(lambda m: m['loop']['dinding_per_langkah_ms']['maks'])
     R['frekuensi_hz'] = ambil(lambda m: m['loop']['frekuensi_hz'])
     R['z_min_aktual_mm'] = ambil(lambda m: m['jalur_aktual']['z_min_mm'])
+    R['akhir_galat_rad'] = ambil(lambda m: m['akhir']['galat_rad'])
+    R['akhir_galat_maks_05s_rad'] = ambil(lambda m: m['akhir']['galat_maks_05s_rad'])
+    R['akhir_qd_maks_05s'] = ambil(lambda m: m['akhir']['qd_maks_05s'])
+    R['akhir_integral'] = ambil(lambda m: m['akhir']['integral'])
     hen = {}
     for k, h in enumerate(metrik_runs[0]['henti']):
         hen[f"{k}:{h['nama']}"] = dict(
+            jendela=h['jendela'],
             overshoot_rad=ambil(lambda m: m['henti'][k]['overshoot_rad']),
             overshoot_persen=ambil(lambda m: np.nan_to_num(m['henti'][k]['overshoot_persen'])),
             settling_s=ambil(lambda m: m['henti'][k]['settling_s']),
             settling_halus_s=ambil(lambda m: m['henti'][k].get('settling_halus_s', np.nan)),
+            # settling NaN = belum masuk pita sampai akhir jendela; dihitung, bukan dibuang
+            tidak_settle=int(sum(np.isnan(m['henti'][k]['settling_s']) for m in metrik_runs)),
+            tidak_settle_halus=int(sum(np.isnan(m['henti'][k].get('settling_halus_s', np.nan))
+                                       for m in metrik_runs)),
             galat_ujung_akhir_mm=ambil(lambda m: m['henti'][k]['galat_ujung_akhir_mm']))
     R['henti'] = hen
     # determinisme: selisih q antar-run pada langkah yang sama
@@ -208,8 +232,9 @@ def ringkas_skenario(metrik_runs, data_runs):
     return R
 
 
-def tulis_markdown(folder: Path, label, param, hasil):
+def tulis_markdown(folder: Path, label, param, hasil, beban=0.0):
     L = [f'# Hasil eksperimen: {label}', '',
+         f'Beban di ujung lengan: {beban} kg (G(q) kontroler tanpa beban)', '',
          f'Parameter kontroler: `{json.dumps(ke_json(param))}`', '',
          'Nilai = rata-rata ± simpangan baku dari semua run; per sendi ditulis j1 / j2 / j3.', '']
     for nama, (rencana, R, nrun) in hasil.items():
@@ -217,20 +242,32 @@ def tulis_markdown(folder: Path, label, param, hasil):
               f"- RMSE sendi (mrad): {fmt(R['rmse_rad'], 1000)}",
               f"- galat maks sendi (mrad): {fmt(R['galat_maks_rad'], 1000)}",
               f"- RMSE ujung (mm): {fmt(R['rmse_ujung_mm'])}; galat ujung maks (mm): {fmt(R['galat_ujung_maks_mm'])}",
-              f"- torsi maks (N·m): {fmt(R['torsi_maks'], d=3)}; persen langkah jenuh: {fmt(R['persen_jenuh'])}",
-              f"- simpangan ujung sebelum referensi bergerak (mm): {fmt(R['awal_dev_ujung_mm'], d=3)}",
+              f"- torsi maks (N·m): {fmt(R['torsi_maks'], d=3)}; RMS (N·m): {fmt(R['torsi_rms'], d=3)}; "
+              f"persen langkah jenuh: {fmt(R['persen_jenuh'])}",
+              f"- lompatan torsi maks per langkah (mN·m): {fmt(R['lompatan_torsi_maks'], 1000, d=3)}; "
+              f"variasi torsi (N·m/s): {fmt(R['variasi_torsi_per_s'], d=3)}",
+              f"- berhasil: {R['berhasil']['jumlah']}/{R['berhasil']['dari']} run"
+              + (f" (syarat gagal: {', '.join(R['berhasil']['gagal'])})" if R['berhasil']['gagal'] else ''),
+              f"- simpangan ujung sebelum referensi bergerak (mm): {fmt(R['awal_dev_ujung_mm'], d=3)}; "
+              f"lompatan torsi saat start (mN·m): {fmt(R['awal_lompatan_torsi'], 1000, d=3)}",
               f"- jalur aktual: z terendah (mm) {fmt(R['z_min_aktual_mm'], d=1)}",
+              f"- akhir rekaman: galat (mrad) {fmt(R['akhir_galat_rad'], 1000, d=4)}; "
+              f"0.5 s terakhir: galat maks (mrad) {fmt(R['akhir_galat_maks_05s_rad'], 1000, d=4)}, "
+              f"|qd| maks (rad/s) {fmt(R['akhir_qd_maks_05s'], d=5)}; integral akhir (N·m) "
+              f"{fmt(R['akhir_integral'], d=4)}",
               f"- loop: frekuensi {fmt(R['frekuensi_hz'], d=1)} Hz, RTF {fmt(R['rtf'], d=4)}, "
               f"std waktu dinding per langkah {fmt(R['dinding_std_ms'], d=3)} ms (maks {fmt(R['dinding_maks_ms'], d=2)} ms)",
               f"- sebaran q antar-run pada langkah yang sama (rad): {np.array2string(R['sebaran_q_antar_run_rad'], precision=3)}"]
         if R['henti']:
             L += ['', 'Settling: step = pita 2% per sendi; titik henti lain = galat ujung <= 1 mm '
-                  '(dan <= 0.1 mm, kolom halus).', '',
+                  '(dan <= 0.1 mm, kolom halus). "> jendela (n/N)" = n dari N run belum masuk pita '
+                  'sampai akhir jendela.', '',
                   '| titik henti | overshoot (mrad) | overshoot (%) | settling (s) | settling halus (s) | galat ujung akhir (mm) |',
                   '|---|---|---|---|---|---|']
             for k, h in R['henti'].items():
                 L.append(f"| {k} | {fmt(h['overshoot_rad'], 1000)} | {fmt(h['overshoot_persen'], d=1)} | "
-                         f"{fmt(h['settling_s'], d=3)} | {fmt(h['settling_halus_s'], d=3)} | "
+                         f"{fmt_settling(h['settling_s'], h['tidak_settle'], nrun, h['jendela'])} | "
+                         f"{fmt_settling(h['settling_halus_s'], h['tidak_settle_halus'], nrun, h['jendela'])} | "
                          f"{fmt(h['galat_ujung_akhir_mm'], d=3)} |")
         L.append('')
     (folder / 'ringkasan.md').write_text('\n'.join(L))
@@ -263,7 +300,7 @@ def gambar(folder: Path, nama, rencana, data):
     plt.close(fig)
 
 
-def hitung_ulang(akar: Path, daftar, label):
+def hitung_ulang(akar: Path, daftar, label, beban=0.0):
     hasil = {}
     param = {}
     for nama in daftar:
@@ -271,7 +308,7 @@ def hitung_ulang(akar: Path, daftar, label):
         csv = sorted(folder.glob('run*.csv'), key=lambda f: int(f.stem[3:]))
         if not csv:
             continue
-        rencana = S.siapkan(nama)
+        rencana = S.siapkan(nama, beban)
         param = {k: v for k, v in yaml.safe_load((folder / 'param_kontroler.yaml').read_text())
                  [NAMA_KONTROLER]['ros__parameters'].items() if k not in rencana.param}
         data_runs = [np.loadtxt(f, delimiter=',', skiprows=1) for f in csv]
@@ -287,7 +324,7 @@ def hitung_ulang(akar: Path, daftar, label):
         gambar(folder, nama, rencana, data_runs[0])
         hasil[nama] = (rencana, R, len(metrik_runs))
         print(f'{nama}: {len(csv)} run dihitung ulang', flush=True)
-    tulis_markdown(akar, label, param, hasil)
+    tulis_markdown(akar, label, param, hasil, beban)
     print(f'hasil: {akar}/ringkasan.md')
 
 
@@ -301,6 +338,8 @@ def main(argv=None):
     ap.add_argument('--keluaran', default=str(Path.home() / 'ros2_ws' / 'hasil' / 'tahap4'))
     ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 85)))
     ap.add_argument('--gui', action='store_true')
+    ap.add_argument('--beban', type=float, default=0.0,
+                    help='kg, beban kubus menempel di ujung lengan (G(q) kontroler tetap tanpa beban)')
     ap.add_argument('--hitung-ulang', action='store_true',
                     help='tanpa Gazebo: hitung ulang metrik dari run*.csv yang sudah ada')
     a = ap.parse_args(argv)
@@ -311,23 +350,24 @@ def main(argv=None):
         dasar.update(yaml.safe_load(Path(a.gain).read_text()))
     akar = Path(a.keluaran) / a.label
     if a.hitung_ulang:
-        return hitung_ulang(akar, a.skenario, a.label)
+        return hitung_ulang(akar, a.skenario, a.label, a.beban)
     hasil, gagal = {}, []
     for nama in a.skenario:
-        rencana = S.siapkan(nama)                  # validasi seluruh titik dulu
+        rencana = S.siapkan(nama, a.beban)         # validasi seluruh titik dulu
         param = {**dasar, **rencana.param}
         print(f'== {nama}: {rencana.validasi}', flush=True)
         folder = akar / nama
         metrik_runs, data_runs = [], []
         for i in range(1, a.ulang + 1):
             try:
-                data, cek = jalankan_satu(rencana, param, folder, i, a.gui)
+                data, cek = jalankan_satu(rencana, param, folder, i, a.gui, a.beban)
             except RuntimeError as ex:
                 print(f'   run {i}: GAGAL: {ex}', flush=True)
                 gagal.append(f'{nama} run {i}: {ex}')
                 continue
             m = M.hitung(data, rencana)
             m['cek'] = cek
+            m['beban_kg'] = a.beban
             metrik_runs.append(m)
             data_runs.append(data)
             pl = m['pelacakan']
@@ -341,7 +381,7 @@ def main(argv=None):
                                                        indent=1))
         gambar(folder, nama, rencana, data_runs[0])
         hasil[nama] = (rencana, R, len(metrik_runs))
-        tulis_markdown(akar, a.label, dasar, hasil)
+        tulis_markdown(akar, a.label, dasar, hasil, a.beban)
     print(f'hasil: {akar}/ringkasan.md')
     if gagal:
         print('RUN GAGAL:\n  ' + '\n  '.join(gagal))

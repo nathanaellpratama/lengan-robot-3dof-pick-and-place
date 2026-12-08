@@ -19,6 +19,12 @@ PITA_STEP_MIN = 1e-3     # rad, batas bawah pita step
 PITA_UJUNG = 1e-3        # m, pita settling posisi ujung lengan di titik henti (praktis)
 PITA_UJUNG_HALUS = 1e-4  # m, pita settling halus (membedakan kontroler yang sama-sama < 1 mm)
 
+# Kriteria keberhasilan satu run (dibekukan di tahap 5 langkah 2, sebelum ada hasil fuzzy)
+TOL_GRIPPER = 1e-3       # m, galat ujung di akhir masa diam ambil/letak (saat gripper bertindak)
+TOL_HOME = 1e-3          # m, galat ujung di akhir rekaman
+STABIL_GALAT = 1e-3      # rad, rentang (maks - min) galat sendi pada 0.5 s terakhir
+STABIL_QD = 1e-2         # rad/s, kecepatan sendi maks pada 0.5 s terakhir
+
 
 def kolom(data, nama):
     """data[:, kolom] untuk 'q' -> (n,3), atau satu kolom 't'."""
@@ -96,7 +102,8 @@ def hitung(data, rencana, tau_maks=5.0):
     # --- awal: lengan langsung ditahan setelah spawn ---
     m0 = t <= min(T_MULAI, t[-1])
     out['awal'] = dict(dev_maks_rad=np.abs(q[m0] - HOME).max(axis=0),
-                       dev_ujung_maks_mm=1000 * np.linalg.norm(p[m0] - K.fk(HOME), axis=1).max())
+                       dev_ujung_maks_mm=1000 * np.linalg.norm(p[m0] - K.fk(HOME), axis=1).max(),
+                       lompatan_torsi_maks=np.abs(np.diff(tau[t < T_MULAI], axis=0)).max(axis=0))
 
     # --- pelacakan selama referensi aktif + waktu tunggu ---
     mt = t >= (T_MULAI if rencana.traj is not None else t[0])
@@ -108,9 +115,29 @@ def hitung(data, rencana, tau_maks=5.0):
                             galat_ujung_maks_mm=1000 * float(eu.max()))
 
     # --- torsi ---
+    # lompatan = |tau(k) - tau(k-1)| terbesar (N·m per langkah 1 ms): syarat "Ki tidak membuat
+    # torsi melompat"; variasi = sum |dtau| / durasi (N·m/s): ukuran chattering/kehalusan.
+    # Keduanya di jendela pelacakan (lompatan saat start ada di out['awal'])
+    i = np.nonzero(mt)[0]
+    dtau = np.abs(np.diff(tau[max(i[0] - 1, 0):i[-1] + 1], axis=0))   # termasuk lompatan tepat di T_MULAI
+    dur = max(float(t[mt][-1] - t[mt][0]), 1e-9)
     out['torsi'] = dict(maks=np.abs(tau).max(axis=0),
                         rms=np.sqrt((tau[mt] ** 2).mean(axis=0)),
-                        persen_jenuh=100.0 * (np.abs(tau) >= tau_maks - 1e-9).mean(axis=0))
+                        persen_jenuh=100.0 * (np.abs(tau) >= tau_maks - 1e-9).mean(axis=0),
+                        lompatan_maks=dtau.max(axis=0),
+                        variasi_per_s=dtau.sum(axis=0) / dur)
+
+    # --- akhir rekaman: galat tunak dan tanda kestabilan ---
+    # stabil = galat hampir konstan dan kecepatan kecil di 0.5 s terakhir (tidak berosilasi atau
+    # menyimpang); besar galat akhirnya sendiri dinilai oleh syarat 'akhir';
+    # integral akhir = torsi yang "dipelajari" integrator (mis. melawan beban yang tidak ada di G)
+    ma = t >= t[-1] - 0.5
+    out['akhir'] = dict(galat_rad=qr[-1] - q[-1],
+                        galat_ujung_mm=1000 * float(np.linalg.norm(pr[-1] - p[-1])),
+                        galat_maks_05s_rad=np.abs(qr[ma] - q[ma]).max(axis=0),
+                        galat_rentang_05s_rad=np.ptp(qr[ma] - q[ma], axis=0),
+                        qd_maks_05s=np.abs(kolom(data, 'qd')[ma]).max(axis=0),
+                        integral=kolom(data, 'integral')[-1])
 
     # --- titik henti: overshoot dan settling time ---
     out['henti'] = [x for x in (metrik_henti(t, q, p, h) for h in rencana.henti
@@ -125,7 +152,24 @@ def hitung(data, rencana, tau_maks=5.0):
         langgar += not hv.aman
     out['jalur_aktual'] = dict(z_min_mm=1000 * z_min, celah_kolom_min_mm=1000 * celah,
                                pose_tak_aman=int(langgar))
+    out['keberhasilan'] = keberhasilan(out)
     return out
+
+
+def keberhasilan(m):
+    """Run dianggap berhasil bila SEMUA syarat terpenuhi (syarat yang tidak berlaku dilewati):
+    jalur aktual aman, galat ujung di akhir masa diam ambil/letak <= TOL_GRIPPER, galat ujung
+    akhir <= TOL_HOME, dan stabil (0.5 s terakhir: rentang galat <= STABIL_GALAT dan |qd| <=
+    STABIL_QD, yaitu tidak berosilasi atau menyimpang)."""
+    syarat = {'jalur_aman': m['jalur_aktual']['pose_tak_aman'] == 0}
+    for h in m['henti']:
+        if h['nama'] in ('ambil', 'letak'):
+            syarat[f"gripper_{h['nama']}"] = h['galat_ujung_akhir_mm'] <= 1000 * TOL_GRIPPER
+    syarat['akhir'] = m['akhir']['galat_ujung_mm'] <= 1000 * TOL_HOME
+    syarat['stabil'] = bool((m['akhir']['galat_rentang_05s_rad'] <= STABIL_GALAT).all()
+                            and (m['akhir']['qd_maks_05s'] <= STABIL_QD).all())
+    syarat = {k: bool(v) for k, v in syarat.items()}
+    return dict(syarat=syarat, berhasil=all(syarat.values()))
 
 
 def ringkas_angka(daftar):

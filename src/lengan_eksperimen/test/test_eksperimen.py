@@ -107,3 +107,127 @@ def test_kubik_dan_kuintik_durasi_sama():
     a, b = S.siapkan('pnp_kuintik'), S.siapkan('pnp_kubik')
     assert [p.t for p in a.traj.titik] == [p.t for p in b.traj.titik]
     assert all(np.allclose(x.q, y.q) for x, y in zip(a.traj.titik, b.traj.titik))
+
+
+# ---------------------------------------------------------------- definisi metrik (tahap 5 langkah 2)
+def _data_sintetis(rencana, galat=None, tau=None):
+    """Log palsu berkolom metrik.KOLOM: q = qr + galat(t), torsi = tau(t)."""
+    t = np.round(np.arange(1, int(round(rencana.t_akhir * 1000)) + 1) * 1e-3, 9)
+    qr = np.tile(S.HOME, (len(t), 1))
+    qdr = np.zeros_like(qr)
+    if rencana.traj is not None:
+        a, b, _ = rencana.traj.sampel(np.clip(t - S.T_MULAI, 0, None))
+        qr = np.where((t >= S.T_MULAI)[:, None], a, qr)
+        qdr = np.where((t >= S.T_MULAI)[:, None], b, 0.0)
+    e = np.zeros_like(qr) if galat is None else galat(t)
+    tq = np.zeros_like(qr) if tau is None else tau(t)
+    d = np.zeros((len(t), len(M.KOLOM)))
+    d[:, M.IDX['t']] = d[:, M.IDX['t_dinding']] = d[:, M.IDX['t_ros']] = t
+    for j in range(3):
+        d[:, M.IDX[f'qr{j + 1}']] = qr[:, j]
+        d[:, M.IDX[f'qdr{j + 1}']] = qdr[:, j]
+        d[:, M.IDX[f'q{j + 1}']] = qr[:, j] - e[:, j]          # galat = qr - q
+        d[:, M.IDX[f'qd{j + 1}']] = qdr[:, j]
+        d[:, M.IDX[f'tau{j + 1}']] = tq[:, j]
+    return d
+
+
+def test_metrik_pelacakan_sempurna_berhasil():
+    r = S.siapkan('pnp_kuintik')
+    m = M.hitung(_data_sintetis(r), r)
+    assert np.all(m['pelacakan']['rmse_rad'] == 0) and m['pelacakan']['rmse_ujung_mm'] == 0
+    assert [h['nama'] for h in m['henti']] == ['ambil', 'letak', 'home']
+    assert all(h['settling_s'] == 0 and h['settling_halus_s'] == 0 for h in m['henti'])
+    assert m['keberhasilan']['berhasil']
+    assert set(m['keberhasilan']['syarat']) == {'jalur_aman', 'gripper_ambil', 'gripper_letak',
+                                                'akhir', 'stabil'}
+
+
+def test_metrik_rmse_dan_galat_maks_sinus():
+    """Galat A sin(2 pi f t) di joint3 sejak T_MULAI: RMSE = A / sqrt(2), galat maks = A."""
+    r = S.siapkan('tahan')
+    A, f = 2e-3, 5.0
+
+    def galat(t):
+        e = np.zeros((len(t), 3))
+        e[:, 2] = A * np.sin(2 * np.pi * f * t)
+        return e
+    m = M.hitung(_data_sintetis(r, galat), r)
+    assert m['pelacakan']['rmse_rad'][2] == pytest.approx(A / np.sqrt(2), rel=1e-3)
+    assert m['pelacakan']['galat_maks_rad'][2] == pytest.approx(A, rel=1e-4)
+    assert m['pelacakan']['rmse_rad'][0] == 0
+
+
+def test_metrik_gripper_gagal_bila_galat_di_akhir_diam_besar():
+    r = S.siapkan('pnp_kuintik')
+    ambil = next(h for h in r.henti if h.nama == 'ambil')
+
+    def galat(t):
+        e = np.zeros((len(t), 3))
+        e[np.abs(t - ambil.t_lanjut) < 0.01, 2] = 0.02      # 20 mrad di link3 ~ 3 mm di ujung
+        return e
+    m = M.hitung(_data_sintetis(r, galat), r)
+    k = m['keberhasilan']
+    assert not k['berhasil'] and not k['syarat']['gripper_ambil'] and k['syarat']['gripper_letak']
+    h = next(h for h in m['henti'] if h['nama'] == 'ambil')
+    assert np.isnan(h['settling_s'])             # masih di luar pita di akhir jendela
+
+
+def test_metrik_tidak_stabil_bila_berosilasi_di_akhir():
+    r = S.siapkan('tahan')
+
+    def galat(t):
+        e = np.zeros((len(t), 3))
+        e[:, 1] = 5e-3 * np.sin(2 * np.pi * 3 * t)          # osilasi tidak meluruh
+        return e
+    m = M.hitung(_data_sintetis(r, galat), r)
+    assert not m['keberhasilan']['syarat']['stabil']
+
+
+def test_metrik_offset_diam_gagal_akhir_tetapi_stabil():
+    """Galat konstan (lengan diam tetapi meleset): gagal 'akhir', bukan 'stabil'."""
+    r = S.siapkan('tahan')
+    m = M.hitung(_data_sintetis(r, lambda t: np.tile([0.0, 0.01, 0.0], (len(t), 1))), r)
+    assert m['keberhasilan']['syarat']['stabil'] and not m['keberhasilan']['syarat']['akhir']
+
+
+def test_metrik_lompatan_dan_variasi_torsi():
+    r = S.siapkan('pnp_kuintik')
+
+    def tau(t):
+        x = np.zeros((len(t), 3))
+        x[t >= 3.0, 0] = 0.3                                 # satu lompatan 0.3 N·m
+        x[:, 1] = 0.5 * np.sin(2 * np.pi * 1.0 * t)          # sinus 1 Hz: variasi 4A per detik
+        return x
+    m = M.hitung(_data_sintetis(r, tau=tau), r)
+    tq = m['torsi']
+    assert tq['lompatan_maks'][0] == pytest.approx(0.3)
+    assert tq['lompatan_maks'][1] == pytest.approx(0.5 * 2 * np.pi * 1e-3, rel=1e-3)
+    # variasi = integral |d tau / dt| dt / durasi (dihitung kontinu, jendela T_MULAI..t_akhir)
+    tt = np.linspace(S.T_MULAI, r.t_akhir, 2_000_001)
+    tv = np.trapz(np.abs(0.5 * 2 * np.pi * np.cos(2 * np.pi * tt)), tt) / (r.t_akhir - S.T_MULAI)
+    assert tq['variasi_per_s'][1] == pytest.approx(tv, rel=1e-3)
+    assert tq['variasi_per_s'][0] == pytest.approx(0.3 / (r.t_akhir - S.T_MULAI), rel=1e-6)
+    assert m['awal']['lompatan_torsi_maks'][0] == 0        # lompatan di t = 3 s bukan bagian start
+
+
+def test_metrik_lompatan_tepat_di_t_mulai_masuk_pelacakan():
+    r = S.siapkan('step')
+    m = M.hitung(_data_sintetis(r, tau=lambda t: np.where((t >= S.T_MULAI)[:, None], 1.0, 0.0)
+                                * np.ones(3)), r)
+    assert np.allclose(m['torsi']['lompatan_maks'], 1.0)
+    assert np.allclose(m['awal']['lompatan_torsi_maks'], 0.0)
+
+
+def test_skenario_penyetelan_terpisah_dari_evaluasi():
+    """Skenario dan beban penyetelan tidak boleh sama dengan evaluasi (tahap 5 langkah 6)."""
+    assert not set(S.SKENARIO_PENYETELAN) & set(S.SKENARIO_EVALUASI)
+    assert not set(S.BEBAN_PENYETELAN) & set(S.BEBAN_EVALUASI)
+    ev = {tuple(np.round(p, 6)) for n in S.SKENARIO_EVALUASI if S.SKENARIO[n]['jenis'] == 'pnp'
+          for p in S.siapkan(n).p_via[:-1]}
+    st = {tuple(np.round(p, 6)) for p in S.siapkan('setel_pnp').p_via[:-1]}
+    assert not ev & st
+    assert not np.allclose(S.SKENARIO['setel_step']['target'], S.SKENARIO['step']['target'])
+    for n in S.SKENARIO_PENYETELAN:
+        for b in S.BEBAN_PENYETELAN:
+            assert S.siapkan(n, b).validasi.startswith(('AMAN', 'garis'))

@@ -124,3 +124,70 @@ def test_jacobian_pusat_massa_vs_beda_hingga():
             plus, minus = D.posisi_pusat_massa(q + h * e), D.posisi_pusat_massa(q - h * e)
             for i in range(3):
                 assert J[i][:, k] == pytest.approx((plus[i] - minus[i]) / (2 * h), abs=1e-8)
+
+
+# ---------------------------------------------------------------- beban di ujung (tahap 5)
+def _urdf_gazebo(beban):
+    xacro = pytest.importorskip('xacro')
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        path = os.path.join(get_package_share_directory('lengan_gazebo'),
+                            'urdf', 'lengan_gazebo.urdf.xacro')
+    except Exception:  # noqa: BLE001
+        pytest.skip('lengan_gazebo belum di-build')
+    return ET.fromstring(xacro.process_file(path, mappings={'massa_beban': str(beban)}).toxml())
+
+
+def test_beban_nol_tidak_mengubah_model():
+    for q in q_acak(20):
+        assert np.array_equal(D.matriks_inersia(q, 0.0), D.matriks_inersia(q))
+        assert np.array_equal(D.gravitasi(q, 0.0), D.gravitasi(q))
+
+
+@pytest.mark.parametrize('beban', [0.1, 0.2])
+def test_beban_G_sama_dengan_gradien_energi_potensial(beban):
+    def V(q):
+        return (sum(m * D.GRAV * p[2] for m, p in zip(D.MASSA, D.posisi_pusat_massa(q)))
+                + beban * D.GRAV * K.fk(q)[2])
+    h = 1e-6
+    for q in q_acak(50):
+        grad = [(V(q + h * e) - V(q - h * e)) / (2 * h) for e in np.eye(3)]
+        assert D.gravitasi(q, beban) == pytest.approx(grad, abs=1e-6)
+
+
+@pytest.mark.parametrize('beban', [0.1, 0.2])
+def test_beban_M_sama_dengan_link3_gabungan(beban):
+    """Beban kaku = link3 dengan massa, pusat massa, dan inersia gabungan (seperti hasil
+    penggabungan sendi fixed URDF -> SDF di Gazebo)."""
+    m3, c3, I3 = D.MASSA[2], D.PUSAT_MASSA[2][0], D.INERSIA[2]
+    m = m3 + beban
+    c = (m3 * c3 + beban * K.L3) / m
+    geser = np.diag([0.0, 1.0, 1.0])           # sumbu y, z tegak lurus garis pusat massa (x)
+    I = (I3 + m3 * (c - c3) ** 2 * geser
+         + beban * D.SISI_BEBAN ** 2 / 6 * np.eye(3) + beban * (K.L3 - c) ** 2 * geser)
+    for q in q_acak(20):
+        Jv = D._jacobian_titik(q, K.L2, c)
+        R3 = D.frame_link(q)[2][0]
+        Jw = D.jacobian_sudut(q)[2]
+        M_lain = D.matriks_inersia(q) - (m3 * D.jacobian_pusat_massa(q)[2].T @ D.jacobian_pusat_massa(q)[2]
+                                         + Jw.T @ R3 @ I3 @ R3.T @ Jw)
+        M_gabung = M_lain + m * Jv.T @ Jv + Jw.T @ R3 @ I @ R3.T @ Jw
+        assert D.matriks_inersia(q, beban) == pytest.approx(M_gabung, abs=1e-12)
+
+
+@pytest.mark.parametrize('beban', [0.1, 0.2])
+def test_beban_xacro_sesuai_model(beban):
+    root = _urdf_gazebo(beban)
+    link = {ln.get('name'): ln for ln in root.iter('link')}
+    inr = link['beban'].find('inertial')
+    assert float(inr.find('mass').get('value')) == pytest.approx(beban)
+    t = inr.find('inertia')
+    for k in ('ixx', 'iyy', 'izz'):
+        assert float(t.get(k)) == pytest.approx(beban * D.SISI_BEBAN ** 2 / 6)
+    sendi = {j.get('name'): j for j in root.iter('joint')}
+    assert sendi['beban_joint'].find('parent').get('link') == 'tool0'
+
+
+def test_tanpa_beban_xacro_tidak_punya_link_beban():
+    root = _urdf_gazebo(0.0)
+    assert 'beban' not in {ln.get('name') for ln in root.iter('link')}

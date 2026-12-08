@@ -154,7 +154,7 @@ class HasilLintasan:
     z_min: float                     # titik terendah lengan sepanjang lintasan (m)
     celah_kolom_min: float           # celah link3-kolom terkecil (m)
     qd_maks: np.ndarray              # kecepatan referensi maksimum per sendi (rad/s)
-    tau_maks: np.ndarray             # torsi model maksimum (tanpa beban) per sendi (N·m)
+    tau_maks: np.ndarray             # torsi model maksimum (dengan beban bila diberikan) per sendi (N·m)
     pelanggaran: list[str] = field(default_factory=list)
 
     @property
@@ -169,10 +169,11 @@ class HasilLintasan:
 
 
 def validasi_lintasan(traj: Trajektori, dt: float = 0.001, margin: float = 0.0,
-                      v_maks: float = 3.0, tau_maks: float = D.TORSI_MAKS) -> HasilLintasan:
+                      v_maks: float = 3.0, tau_maks: float = D.TORSI_MAKS,
+                      beban: float = 0.0) -> HasilLintasan:
     """Cek SETIAP titik referensi (tiap dt, sama dengan laju kontroler):
     batas sendi, lantai dan kolom (validasi.validasi), kecepatan <= v_maks, dan torsi model
-    M qdd + c + B qd + G (tanpa beban) <= tau_maks. Pose akhir aman saja tidak cukup:
+    M qdd + c + B qd + G (termasuk `beban` kg di ujung) <= tau_maks. Pose akhir aman saja tidak cukup:
     interpolasi bisa melewati pose yang menembus lantai walaupun kedua ujungnya aman."""
     t = np.arange(0.0, traj.durasi + 0.5 * dt, dt)
     q, qd, qdd = traj.sampel(t)
@@ -187,8 +188,8 @@ def validasi_lintasan(traj: Trajektori, dt: float = 0.001, margin: float = 0.0,
         celah = min(celah, h.celah_kolom)
         if not h.aman:
             pel.append(f't={t[i]:.3f}: {h}')
-        tau = D.matriks_inersia(q[i]) @ qdd[i] + D.coriolis(q[i], qd[i]) + D.B_SENDI * qd[i] \
-            + D.gravitasi(q[i])
+        tau = D.matriks_inersia(q[i], beban) @ qdd[i] + D.coriolis(q[i], qd[i], beban) \
+            + D.B_SENDI * qd[i] + D.gravitasi(q[i], beban)
         tau_m = np.maximum(tau_m, np.abs(tau))
     vm = np.abs(qd).max(axis=0)
     if (vm > v_maks).any():

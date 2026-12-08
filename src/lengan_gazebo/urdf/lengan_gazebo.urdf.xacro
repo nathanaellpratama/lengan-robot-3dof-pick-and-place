@@ -7,6 +7,10 @@
   <xacro:arg name="q2_awal" default="0.0"/>
   <xacro:arg name="q3_awal" default="0.0"/>
   <xacro:arg name="controllers" default="$(find lengan_gazebo)/config/controllers.yaml"/>
+  <!-- Beban di ujung lengan (kg): kubus padat sisi 3 cm, pusat massanya di tool0, menempel
+       kaku ke link3 sepanjang run (uji variasi beban). 0 = tanpa beban. Tanpa collision supaya
+       tidak menyentuh lantai/objek; G(q) di kontroler TIDAK tahu beban ini. -->
+  <xacro:arg name="massa_beban" default="0.0"/>
 
   <xacro:include filename="$(find lengan_description)/urdf/lengan.urdf.xacro"/>
 
@@ -24,6 +28,28 @@
       <state_interface name="effort"/>
     </joint>
   </xacro:macro>
+
+  <xacro:property name="m_beban" value="$(arg massa_beban)"/>
+  <xacro:property name="sisi_beban" value="0.03"/>
+  <xacro:if value="${float(m_beban) > 0}">
+    <!-- Sendi fixed: saat URDF -> SDF, massa dan inersia beban digabung ke link3 -->
+    <link name="beban">
+      <visual>
+        <geometry><box size="${sisi_beban} ${sisi_beban} ${sisi_beban}"/></geometry>
+        <material name="merah"><color rgba="0.8 0.1 0.1 1"/></material>
+      </visual>
+      <inertial>
+        <mass value="${float(m_beban)}"/>
+        <inertia ixx="${float(m_beban)*sisi_beban**2/6}" ixy="0" ixz="0"
+                 iyy="${float(m_beban)*sisi_beban**2/6}" iyz="0"
+                 izz="${float(m_beban)*sisi_beban**2/6}"/>
+      </inertial>
+    </link>
+    <joint name="beban_joint" type="fixed">
+      <parent link="tool0"/>
+      <child link="beban"/>
+    </joint>
+  </xacro:if>
 
   <ros2_control name="LenganGazebo" type="system">
     <hardware>

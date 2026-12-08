@@ -25,6 +25,13 @@ TINGGI_ATAS = 0.08
 V_MAKS = 1.0                               # rad/s, kecepatan puncak referensi tiap segmen
 T_DIAM = 0.5                               # s, diam di titik ambil/letak (waktu gripper)
 
+# Tahap 5: skenario PENYETELAN (hanya untuk memilih parameter fuzzy c) dipisah dari skenario
+# EVALUASI (dipakai untuk membandingkan kontroler). Posisi, target step, dan beban berbeda.
+BEBAN_PENYETELAN = (0.05, 0.15)            # kg
+BEBAN_EVALUASI = (0.0, 0.1, 0.2)           # kg
+SKENARIO_PENYETELAN = ('setel_pnp', 'setel_step')
+SKENARIO_EVALUASI = ('tahan', 'step', 'pnp_kuintik', 'pnp_kubik')
+
 SKENARIO = {
     # syarat 4: G(q) saja (semua gain nol), lengan harus bertahan di HOME
     'g_saja': dict(jenis='tahan', durasi=10.0, param=dict(kp=[0.0] * 3, ki=[0.0] * 3, kd=[0.0] * 3)),
@@ -37,6 +44,10 @@ SKENARIO = {
     'pnp_kubik': dict(jenis='pnp', profil='kubik'),
     # pembanding syarat 3: kompensasi gravitasi dimatikan, gain sama
     'pnp_kuintik_tanpa_g': dict(jenis='pnp', profil='kuintik', param=dict(kompensasi_gravitasi=False)),
+    # --- penyetelan (tahap 5): posisi objek/tujuan lain, arah gerak lain, ketinggian lain ---
+    'setel_pnp': dict(jenis='pnp', profil='kuintik', objek=(0.26, -0.08, 0.05),
+                      tujuan=(0.10, 0.24, 0.04), tinggi=0.06),
+    'setel_step': dict(jenis='step', target=(-0.25, 0.70, -1.20)),
 }
 
 
@@ -62,18 +73,19 @@ class Rencana:
     p_via: list = field(default_factory=list)
 
 
-def titik_pnp() -> tuple[list, list[bool], list[str]]:
+def titik_pnp(objek=OBJEK, tujuan=TUJUAN, tinggi=TINGGI_ATAS) -> tuple[list, list[bool], list[str]]:
     """Via point Kartesian pick and place dan penanda berhenti."""
-    atas_o = (OBJEK[0], OBJEK[1], OBJEK[2] + TINGGI_ATAS)
-    atas_t = (TUJUAN[0], TUJUAN[1], TUJUAN[2] + TINGGI_ATAS)
-    p = [atas_o, OBJEK, atas_o, atas_t, TUJUAN, atas_t, tuple(K.fk(HOME))]
+    atas_o = (objek[0], objek[1], objek[2] + tinggi)
+    atas_t = (tujuan[0], tujuan[1], tujuan[2] + tinggi)
+    p = [atas_o, objek, atas_o, atas_t, tujuan, atas_t, tuple(K.fk(HOME))]
     henti = [False, True, False, False, True, False, True]
     nama = ['atas_objek', 'ambil', 'atas_objek', 'atas_tujuan', 'letak', 'atas_tujuan', 'home']
     return p, henti, nama
 
 
-def siapkan(nama: str) -> Rencana:
-    """Bangun referensi skenario dan VALIDASI seluruh titiknya sebelum dijalankan."""
+def siapkan(nama: str, beban: float = 0.0) -> Rencana:
+    """Bangun referensi skenario dan VALIDASI seluruh titiknya sebelum dijalankan.
+    `beban` (kg di ujung) hanya mempengaruhi cek torsi model; referensinya sama untuk semua beban."""
     s = SKENARIO[nama]
     param = dict(s.get('param', {}))
     if s['jenis'] == 'tahan':
@@ -95,9 +107,10 @@ def siapkan(nama: str) -> Rencana:
                        f'garis sendi HOME->target: {h}')
 
     # pick and place
-    p, henti, label = titik_pnp()
+    p, henti, label = titik_pnp(s.get('objek', OBJEK), s.get('tujuan', TUJUAN),
+                                s.get('tinggi', TINGGI_ATAS))
     traj, q_via = T.dari_kartesian(p, HOME, V_MAKS, s['profil'], henti, diam=T_DIAM)
-    h = T.validasi_lintasan(traj)
+    h = T.validasi_lintasan(traj, beban=beban)
     if not h.aman:
         raise V.TabrakanFisik(f'{nama}: {h}')
     t_akhir = T_MULAI + traj.durasi + T_TUNGGU

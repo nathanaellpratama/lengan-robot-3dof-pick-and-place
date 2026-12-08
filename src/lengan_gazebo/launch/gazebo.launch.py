@@ -10,6 +10,7 @@ Argumen untuk tahap 4 dan seterusnya (dipakai lengan_kontroler/kontrol.launch.py
     params_kontroler:=<yaml>   parameter tambahan untuk kontroler itu (opsional, mis. gain)
     mulai_tertahan:=true       Gazebo mulai pause, kontroler diaktifkan, lalu pause dilepas
                                (lengan tidak jatuh sebelum kontroler aktif)
+    massa_beban:=<kg>          beban kubus 3 cm menempel kaku di tool0 (default 0 = tanpa beban)
 
 Kontroler: joint_state_broadcaster (-> /joint_states) dan effort_controller
 (JointGroupEffortController, perintah torsi [tau1, tau2, tau3] N·m di
@@ -64,6 +65,7 @@ def generate_launch_description():
         ' q2_awal:=', LaunchConfiguration('q2_awal'),
         ' q3_awal:=', LaunchConfiguration('q3_awal'),
         ' controllers:=', LaunchConfiguration('controllers'),
+        ' massa_beban:=', LaunchConfiguration('massa_beban'),
     ]), value_type=str)
 
     # "-r" = langsung jalan, "-s" = server saja (tanpa GUI)
@@ -99,6 +101,7 @@ def generate_launch_description():
         DeclareLaunchArgument('kontroler', default_value='effort_controller'),
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('mulai_tertahan', default_value='false'),
+        DeclareLaunchArgument('massa_beban', default_value='0.0'),
         gazebo, rsp, spawn, clock, rviz,
         RegisterEventHandler(OnProcessExit(target_action=spawn,
                                            on_exit=[OpaqueFunction(function=buat_spawner)])),

@@ -9,6 +9,9 @@ G  torsi gravitasi = dV/dq, V = sum_i m_i g z_ci
 
 Massa, pusat massa, dan inersia sama dengan Xacro (dicek oleh test_dinamika.py).
 Modul ini hanya dipakai untuk validasi; belum ada kontroler di sini.
+
+Argumen `beban` (kg, default 0): kubus padat sisi SISI_BEBAN dengan pusat massa di ujung
+lengan (tool0), menempel kaku ke link3, sama dengan argumen Xacro `massa_beban`.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ GRAV = 9.81
 MASSA = (0.50, 0.30, 0.20)          # kg, link1..link3
 B_SENDI = 0.05                       # N·m·s/rad, sama untuk ketiga sendi
 TORSI_MAKS = 5.0                     # N·m, <limit effort>
+SISI_BEBAN = 0.03                    # m, sisi kubus beban di ujung lengan
 
 
 def _inersia_silinder(m, r, L, arah):
@@ -87,6 +91,11 @@ def jacobian_pusat_massa(q):
             _jacobian_titik(q, K.L2, K.L3 / 2)]
 
 
+def jacobian_ujung(q):
+    """Jv titik ujung lengan (tool0) = pusat massa beban."""
+    return _jacobian_titik(q, K.L2, K.L3)
+
+
 def jacobian_sudut(q):
     """Jw_i: kolom k = sumbu sendi k di world bila sendi k menggerakkan link i."""
     R1 = _Rz(q[0])
@@ -97,28 +106,35 @@ def jacobian_sudut(q):
             for i in range(3)]
 
 
-def matriks_inersia(q) -> np.ndarray:
+def matriks_inersia(q, beban: float = 0.0) -> np.ndarray:
     Jv, Jw = jacobian_pusat_massa(q), jacobian_sudut(q)
     M = np.zeros((3, 3))
     for i, ((R, _), m, I) in enumerate(zip(frame_link(q), MASSA, INERSIA)):
         M += m * Jv[i].T @ Jv[i] + Jw[i].T @ (R @ I @ R.T) @ Jw[i]
+    if beban > 0:
+        # kubus: inersia isotropik m a^2/6 (sama di semua sumbu, rotasi tidak berpengaruh)
+        Ju = jacobian_ujung(q)
+        M += beban * Ju.T @ Ju + beban * SISI_BEBAN**2 / 6 * Jw[2].T @ Jw[2]
     return M
 
 
-def gravitasi(q) -> np.ndarray:
+def gravitasi(q, beban: float = 0.0) -> np.ndarray:
     """G(q) = dV/dq: torsi yang dibutuhkan untuk menahan lengan diam di q."""
     Jv = jacobian_pusat_massa(q)
-    return sum(m * GRAV * J[2, :] for m, J in zip(MASSA, Jv))
+    G = sum(m * GRAV * J[2, :] for m, J in zip(MASSA, Jv))
+    if beban > 0:
+        G = G + beban * GRAV * jacobian_ujung(q)[2, :]
+    return G
 
 
-def coriolis(q, qd, h=1e-6) -> np.ndarray:
+def coriolis(q, qd, beban: float = 0.0, h=1e-6) -> np.ndarray:
     """c_k = sum_ij (dM_kj/dq_i - 1/2 dM_ij/dq_k) qd_i qd_j."""
     q, qd = np.asarray(q, float), np.asarray(qd, float)
     dM = []
     for i in range(3):
         e = np.zeros(3)
         e[i] = h
-        dM.append((matriks_inersia(q + e) - matriks_inersia(q - e)) / (2 * h))
+        dM.append((matriks_inersia(q + e, beban) - matriks_inersia(q - e, beban)) / (2 * h))
     c = np.zeros(3)
     for k in range(3):
         for i in range(3):
@@ -127,20 +143,21 @@ def coriolis(q, qd, h=1e-6) -> np.ndarray:
     return c
 
 
-def percepatan(q, qd, tau) -> np.ndarray:
+def percepatan(q, qd, tau, beban: float = 0.0) -> np.ndarray:
     """Dinamika maju: qdd = M^-1 (tau - c - B qd - G)."""
     qd = np.asarray(qd, float)
-    return np.linalg.solve(matriks_inersia(q),
-                           np.asarray(tau, float) - coriolis(q, qd) - B_SENDI * qd - gravitasi(q))
+    return np.linalg.solve(matriks_inersia(q, beban),
+                           np.asarray(tau, float) - coriolis(q, qd, beban) - B_SENDI * qd
+                           - gravitasi(q, beban))
 
 
-def simulasikan(q0, qd0, tau, t):
+def simulasikan(q0, qd0, tau, t, beban: float = 0.0):
     """Integrasi model dari (q0, qd0) dengan torsi konstan, dikembalikan q pada waktu t."""
     from scipy.integrate import solve_ivp
     t = np.asarray(t, float)
 
     def f(_, x):
-        return np.concatenate([x[3:], percepatan(x[:3], x[3:], tau)])
+        return np.concatenate([x[3:], percepatan(x[:3], x[3:], tau, beban)])
 
     sol = solve_ivp(f, (t[0], t[-1]), np.concatenate([q0, qd0]), t_eval=t,
                     rtol=1e-8, atol=1e-10, method="RK45")
