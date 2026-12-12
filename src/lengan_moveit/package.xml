@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>lengan_moveit</name>
+  <version>0.1.0</version>
+  <description>Jembatan FollowJointTrajectory (MoveIt 2) ke kontroler sendi PID/PID-fuzzy, lantai di planning scene, dan uji tahap 6</description>
+  <maintainer email="user@example.com">Nathanael</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>shape_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>lengan_kinematika</exec_depend>
+  <exec_depend>lengan_eksperimen</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

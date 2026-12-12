@@ -1,0 +1,29 @@
+# Batas sendi untuk perencanaan MoveIt (menimpa/menambah batas URDF).
+#
+# Kecepatan 1.0 rad/s = V_MAKS trajektori kuintik tahap 4-5 (batas fisik URDF tetap 3 rad/s).
+# Percepatan DIBEKUKAN (keputusan pengguna 2026-12-12, eta = 0.4), diturunkan dari model dinamika:
+#   sum_k |M_jk| a_k + |G_j| + max|c_j| + B v  <=  0.4 * 5 N·m
+#   atas 5836 pose aman, beban 0.2 kg, |qd| <= 1 rad/s  ->  a = (42.7, 6.6, 6.6) rad/s^2
+#   Perhitungan dan alasan: docs/penjelasan.md, Tahap 6, R4 dan "Keputusan batas percepatan".
+#   JANGAN diubah untuk memperbaiki hasil; revisi harus dicatat di docs beserta alasannya.
+#
+# Faktor skala bawaan 1.0: batas di atas dipakai penuh (bawaan Setup Assistant 0.1).
+default_velocity_scaling_factor: 1.0
+default_acceleration_scaling_factor: 1.0
+
+joint_limits:
+  joint1:
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 42.7
+  joint2:
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 6.6
+  joint3:
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 6.6

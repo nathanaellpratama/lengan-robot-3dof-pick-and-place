@@ -1,0 +1,20 @@
+# MoveIt mengirim FollowJointTrajectory ke jembatan (lengan_moveit/jembatan_ftj), yang meneruskan
+# trajektori ke topik /kontroler_sendi/trajektori milik plugin C++ (PID / PID-fuzzy, tidak diubah).
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names:
+    - kontroler_sendi_ftj
+  kontroler_sendi_ftj:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [joint1, joint2, joint3]
+
+trajectory_execution:
+  # Batas tunggu MoveIt = durasi x 1.0 + 5 s. Jembatan selesai paling lambat
+  # (waktu validasi 1 ms, paralel) + durasi + 2 s (R2), jadi MoveIt tidak memotong lebih dulu
+  # selama validasi < 3 s.
+  allowed_execution_duration_scaling: 1.0
+  allowed_goal_duration_margin: 5.0
+  allowed_start_tolerance: 0.01

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<!-- SRDF lengan 3-DOF (tahap 6). Rancangan: docs/penjelasan.md, Tahap 6.
+     Nama robot harus sama dengan URDF (lengan3dof). -->
+<robot name="lengan3dof">
+  <!-- Grup perencanaan: rantai base_link -> tool0 (3 sendi putar, hanya posisi ujung) -->
+  <group name="lengan">
+    <chain base_link="base_link" tip_link="tool0"/>
+  </group>
+
+  <!-- Pose awal/home (tidak singular), sama dengan skenario tahap 4-5 -->
+  <group_state name="home" group="lengan">
+    <joint name="joint1" value="0.0"/>
+    <joint name="joint2" value="0.5"/>
+    <joint name="joint3" value="-1.0"/>
+  </group_state>
+
+  <!-- Pasangan bersebelahan tidak dicek (sama dengan validasi.py: kolom-link2 dan
+       link2-link3 tidak dicek). Pasangan yang TETAP dicek: link3-link1 (kolom),
+       link3-base_link (pelat alas), link2-base_link. -->
+  <disable_collisions link1="base_link" link2="link1" reason="Adjacent"/>
+  <disable_collisions link1="link1" link2="link2" reason="Adjacent"/>
+  <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
+</robot>
