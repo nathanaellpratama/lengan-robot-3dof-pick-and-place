@@ -22,5 +22,6 @@ setup(
         'kirim = lengan_eksperimen.kirim:main',
         'buat_tabel_fuzzy = lengan_eksperimen.fuzzy:main',
         'setel_c = lengan_eksperimen.penyetelan:main',
+        'evaluasi = lengan_eksperimen.evaluasi:main',
     ]},
 )

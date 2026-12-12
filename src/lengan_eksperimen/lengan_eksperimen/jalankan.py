@@ -344,6 +344,8 @@ def main(argv=None):
     ap.add_argument('--gui', action='store_true')
     ap.add_argument('--beban', type=float, default=0.0,
                     help='kg, beban kubus menempel di ujung lengan (G(q) kontroler tetap tanpa beban)')
+    ap.add_argument('--benih', type=int, default=None,
+                    help='benih derau sensor (hanya skenario berderau; bawaan dari skenario)')
     ap.add_argument('--hitung-ulang', action='store_true',
                     help='tanpa Gazebo: hitung ulang metrik dari run*.csv yang sudah ada')
     a = ap.parse_args(argv)
@@ -362,6 +364,10 @@ def main(argv=None):
         if beban != a.beban:
             print(f'   catatan: {nama} memakai beban tetap {beban} kg (bukan --beban {a.beban})', flush=True)
         param = {**dasar, **rencana.param}
+        if a.benih is not None:
+            if 'derau' not in param:
+                raise SystemExit(f'--benih hanya untuk skenario berderau ({nama} tanpa derau)')
+            param['derau'] = {**param['derau'], 'benih': int(a.benih)}
         print(f'== {nama}: {rencana.validasi}', flush=True)
         folder = akar / nama
         metrik_runs, data_runs = [], []
