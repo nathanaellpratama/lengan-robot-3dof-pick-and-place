@@ -21,5 +21,6 @@ setup(
         'lantai = lengan_moveit.lantai:main',
         'uji_langkah_a = lengan_moveit.uji_langkah_a:main',
         'uji_ik = lengan_moveit.uji_ik:main',
+        'misi_moveit = lengan_moveit.misi_moveit:main',
     ]},
 )

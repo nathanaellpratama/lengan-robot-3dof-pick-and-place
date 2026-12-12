@@ -1,0 +1,7 @@
+# Wajib dimuat oleh perencana Pilz (dipakai LIN/CIRC; PTP hanya memakai batas sendi).
+# Nilai konservatif; tidak dipakai di tahap 6 (hanya PTP).
+cartesian_limits:
+  max_trans_vel: 0.2
+  max_trans_acc: 1.0
+  max_trans_dec: -1.0
+  max_rot_vel: 1.0

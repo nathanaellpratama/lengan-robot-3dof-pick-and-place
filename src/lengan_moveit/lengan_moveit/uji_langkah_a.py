@@ -45,13 +45,13 @@ def q_goal():
 
 # ------------------------------------------------------------------ proses launch
 class Peluncur:
-    def __init__(self, folder: Path, params: str = ''):
+    def __init__(self, folder: Path, params: str = '', beban: float = 0.0):
         env = dict(os.environ, GZ_PARTITION=f'tahap6_{os.getpid()}_{time.time_ns()}')
         self.f = open(folder / 'launch.log', 'w')
         self.p = subprocess.Popen(
             ['ros2', 'launch', 'lengan_moveit_config', 'moveit.launch.py', 'gui:=false',
              'rviz:=false', f'folder_rekam:={folder}']
-            + ([f'params_kontroler:={params}'] if params else []),
+            + ([f'params_kontroler:={params}'] if params else []) + [f'massa_beban:={beban}'],
             stdout=self.f, stderr=subprocess.STDOUT, env=env, start_new_session=True)
 
     def tutup(self):
@@ -174,11 +174,12 @@ def traj_dari_json(d):
                          for t, q, qd, qdd in d['titik']], d['profil'])
 
 
-def cari_t_mulai(data, traj, t_kirim_sim):
+def cari_t_mulai(data, traj, t_kirim_sim, hanya_segmen=False):
     """Waktu kontroler saat trajektori mulai. Referensi tahan konstan sampai trajektori mulai, lalu
     langsung berubah (titik pertama TOTG punya percepatan). Cari perubahan pertama qr setelah
     jembatan mengirim (t_ros sedikit sebelum t_kirim), cek beberapa langkah di sekitarnya, pilih
-    selisih terkecil terhadap interpolasi Python."""
+    selisih terkecil terhadap interpolasi Python. hanya_segmen=True: bandingkan hanya selama durasi
+    trajektori (misi banyak segmen: setelah itu referensi milik segmen berikutnya)."""
     t, t_ros, qr = M.kolom(data, 't'), M.kolom(data, 't_ros'), M.kolom(data, 'qr')
     i_kirim = max(int(np.searchsorted(t_ros, t_kirim_sim)) - 50, 1)
     berubah = np.nonzero(np.abs(np.diff(qr[i_kirim - 1:], axis=0)).max(axis=1) > 0)[0]
@@ -188,6 +189,8 @@ def cari_t_mulai(data, traj, t_kirim_sim):
     terbaik = None
     for k in range(i0 - 3, i0 + 2):
         m = t >= t[k] - 1e-9
+        if hanya_segmen:
+            m &= t <= t[k] + traj.durasi + 1e-9
         q_py, _, _ = traj.sampel(t[m] - t[k])
         s = float(np.abs(qr[m] - q_py).max())
         if terbaik is None or s < terbaik[1]:

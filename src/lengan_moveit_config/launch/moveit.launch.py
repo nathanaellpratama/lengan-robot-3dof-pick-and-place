@@ -29,7 +29,9 @@ def generate_launch_description():
           .joint_limits(file_path='config/joint_limits.yaml')
           .trajectory_execution(file_path='config/moveit_controllers.yaml',
                                 moveit_manage_controllers=False)
-          .planning_pipelines(pipelines=['ompl'], default_planning_pipeline='ompl')
+          .planning_pipelines(pipelines=['ompl', 'pilz_totg', 'pilz_ruckig'],
+                              default_planning_pipeline='ompl')
+          .pilz_cartesian_limits(file_path='config/pilz_cartesian_limits.yaml')
           # robot_description TIDAK dipublikasikan ulang: topik /robot_description dipakai
           # spawner Gazebo (URDF dengan ros2_control dari robot_state_publisher)
           .planning_scene_monitor(publish_robot_description=False,

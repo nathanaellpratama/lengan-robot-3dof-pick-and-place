@@ -1,0 +1,16 @@
+# Pipeline pilz_ruckig (tahap 6 langkah C, perbandingan R3): Pilz PTP = jalur LURUS di ruang sendi,
+# deterministik (jalur geometris sama dengan trajektori kuintik kita); TOTG lalu penghalus Ruckig (batas jerk di joint_limits.yaml).
+# docs/penjelasan.md, Tahap 6 langkah C.
+planning_plugins:
+  - pilz_industrial_motion_planner/CommandPlanner
+default_planner_config: PTP
+request_adapters:
+  - default_planning_request_adapters/ResolveConstraintFrames
+  - default_planning_request_adapters/ValidateWorkspaceBounds
+  - default_planning_request_adapters/CheckStartStateBounds
+  - default_planning_request_adapters/CheckStartStateCollision
+response_adapters:
+  - default_planning_response_adapters/AddTimeOptimalParameterization
+  - default_planning_response_adapters/AddRuckigTrajectorySmoothing
+  - default_planning_response_adapters/ValidateSolution
+  - default_planning_response_adapters/DisplayMotionPath

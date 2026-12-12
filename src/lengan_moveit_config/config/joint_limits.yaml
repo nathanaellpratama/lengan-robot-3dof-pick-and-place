@@ -7,6 +7,10 @@
 #   Perhitungan dan alasan: docs/penjelasan.md, Tahap 6, R4 dan "Keputusan batas percepatan".
 #   JANGAN diubah untuk memperbaiki hasil; revisi harus dicatat di docs beserta alasannya.
 #
+# Jerk (hanya dipakai adapter Ruckig, pipeline pilz_ruckig): DIBEKUKAN (keputusan pengguna
+#   2026-12-12) J = 10 * a_maks = (427, 66, 66) rad/s^3 (percepatan naik 0 -> batas dalam 0.1 s =
+#   periode sampel TOTG). docs/penjelasan.md, Tahap 6 langkah C. Jangan diubah untuk memperbaiki hasil.
+#
 # Faktor skala bawaan 1.0: batas di atas dipakai penuh (bawaan Setup Assistant 0.1).
 default_velocity_scaling_factor: 1.0
 default_acceleration_scaling_factor: 1.0
@@ -17,13 +21,19 @@ joint_limits:
     max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 42.7
+    has_jerk_limits: true
+    max_jerk: 427.0
   joint2:
     has_velocity_limits: true
     max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 6.6
+    has_jerk_limits: true
+    max_jerk: 66.0
   joint3:
     has_velocity_limits: true
     max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 6.6
+    has_jerk_limits: true
+    max_jerk: 66.0
