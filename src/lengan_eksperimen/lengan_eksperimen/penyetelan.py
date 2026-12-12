@@ -182,8 +182,9 @@ def rencana_run():
     return [(c, b, sk) for c in URUTAN_C for b in S.BEBAN_PENYETELAN for sk in S.SKENARIO_PENYETELAN]
 
 
-def jalankan_semua(akar: Path, domain: int):
-    """Jalankan run yang belum ada; berhenti bila sumbangan gain setel_pnp melanggar batas."""
+def jalankan_semua(akar: Path, domain: int, berhenti: bool = True):
+    """Jalankan run yang belum ada; berhenti bila sumbangan gain setel_pnp melanggar batas
+    (berhenti=False: hanya dicatat, c itu gugur di tabel; dipakai setelah pengguna memutuskan)."""
     for i, (c, b, sk) in enumerate(rencana_run(), 1):
         folder = folder_kasus(akar, c, b, sk)
         if (folder / 'run1.csv').exists():
@@ -204,6 +205,10 @@ def jalankan_semua(akar: Path, domain: int):
             print(f'        sumbangan perubahan gain maks, {nama}: {np.round(1e3 * sg[nama][0], 3)} mN·m '
                   f'(t = {np.round(sg[nama][1], 3)} s)', flush=True)
         if sk == 'setel_pnp' and sg['pelacakan'][0].max() > BATAS_SUMBANGAN:
+            if not berhenti:
+                print(f'        c={c:g} GUGUR (sumbangan gain pelacakan > 1 mN·m), run lain tetap '
+                      'dijalankan untuk kelengkapan tabel', flush=True)
+                continue
             print(f'BERHENTI: sumbangan perubahan gain di jendela pelacakan setel_pnp (c={c:g}, beban '
                   f'{b:g} kg) {1e3 * sg["pelacakan"][0].max():.3f} mN·m > 1 mN·m. Sesuai keputusan '
                   'pengguna, tanya dulu sebelum melanjutkan (pembatas laju tidak ditambahkan '
@@ -303,6 +308,9 @@ def main(argv=None):
     ap.add_argument('--domain', type=int, default=86)
     ap.add_argument('--rencana', action='store_true', help='hanya tampilkan urutan run')
     ap.add_argument('--hanya-hitung', action='store_true', help='tanpa Gazebo: tabel dari CSV yang ada')
+    ap.add_argument('--tanpa-berhenti', action='store_true',
+                    help='jangan berhenti saat syarat sumbangan gain dilanggar (c tetap gugur di tabel); '
+                         'hanya setelah pengguna memutuskan')
     a = ap.parse_args(argv)
     cek_pemisahan()
     akar = Path(a.keluaran)
@@ -311,7 +319,7 @@ def main(argv=None):
             print(f'{i:2d}. c = {c:g}, beban {b:g} kg, {sk} -> {folder_kasus(akar, c, b, sk)}')
         return 0
     if not a.hanya_hitung:
-        kode = jalankan_semua(akar, a.domain)
+        kode = jalankan_semua(akar, a.domain, berhenti=not a.tanpa_berhenti)
         if kode:
             sys.exit(kode)
     pid, baris, terpilih = hitung_tabel(akar)
