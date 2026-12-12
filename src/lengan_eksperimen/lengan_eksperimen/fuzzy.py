@@ -141,12 +141,30 @@ def path_tabel_sumber() -> Path:
     return Path(__file__).resolve().parents[2] / 'lengan_kontroler' / 'config' / 'fuzzy_tabel.txt'
 
 
+def survei_selisih(tabel: np.ndarray, n: int = 20000, benih: int = 2026) -> dict:
+    """Selisih tabel (interpolasi bilinear) terhadap skfuzzy langsung pada n titik acak seragam
+    di [-1, 1]^2 (benih tetap supaya angka di docs dapat diulang). Satuan: output normalisasi."""
+    P = np.random.default_rng(benih).uniform(-1.0, 1.0, (n, 2))
+    D = np.abs(np.array([interpolasi(tabel, x, z) - evaluasi(x, z) for x, z in P]))
+    k = int(D.max(axis=1).argmax())
+    return dict(n=n, benih=benih, maks_per_output=D.max(axis=0), maks=float(D.max()),
+                p99=float(np.percentile(D, 99)), rata=float(D.mean()), titik_terburuk=P[k])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--n', type=int, default=201)
     ap.add_argument('--keluaran', default=str(Path.home() / 'ros2_ws' / 'src' / 'lengan_kontroler'
                                               / 'config' / 'fuzzy_tabel.txt'))
+    ap.add_argument('--survei', type=int, default=0, metavar='N',
+                    help='tidak membuat tabel; bandingkan tabel yang ada dengan skfuzzy di N titik acak')
     a = ap.parse_args()
+    if a.survei:
+        r = survei_selisih(muat(Path(a.keluaran)), a.survei)
+        print(f"{r['n']} titik (benih {r['benih']}): maks kp'/kd'/ki' {np.round(r['maks_per_output'], 5)}, "
+              f"maks {r['maks']:.5f}, p99 {r['p99']:.2e}, rata {r['rata']:.2e}, "
+              f"titik terburuk {np.round(r['titik_terburuk'], 4)}")
+        return
     t = buat_tabel(a.n)
     simpan(t, Path(a.keluaran))
     print(f'tabel {a.n}x{a.n} ditulis ke {a.keluaran}; rentang kp\' [{t[0].min():.3g}, {t[0].max():.3g}], '
