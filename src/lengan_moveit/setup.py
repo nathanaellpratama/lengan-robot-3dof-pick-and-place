@@ -20,5 +20,6 @@ setup(
         'jembatan_ftj = lengan_moveit.jembatan_ftj:main',
         'lantai = lengan_moveit.lantai:main',
         'uji_langkah_a = lengan_moveit.uji_langkah_a:main',
+        'uji_ik = lengan_moveit.uji_ik:main',
     ]},
 )
