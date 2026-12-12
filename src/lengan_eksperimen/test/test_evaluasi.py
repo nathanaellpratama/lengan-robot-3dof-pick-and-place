@@ -38,3 +38,11 @@ def test_tanda_selisih_berarti():
     assert E.tanda(0.10, 0.095, 'RMSE ujung (mm)') == ''         # < resolusi 0.01 mm
     assert E.tanda(0.30, 0.40, 'settling 2% maks (s)') == '−'
     assert E.tanda(1.0, float('nan'), 'settling 2% maks (s)') == ''
+
+
+def test_tanda_tanpa_resolusi_dan_tidak_settle():
+    assert E.tanda(1.0, 1.10, 'variasi torsi Σ (N·m/s)') == '−'   # relatif 10%, tanpa resolusi
+    assert E.tanda(1.0, 1.03, 'variasi torsi Σ (N·m/s)') == ''
+    assert E.tanda(float('nan'), 0.3, 'settling 2% maks (s)', 3, 0) == '+'
+    assert E.tanda(0.3, float('nan'), 'settling 2% maks (s)', 0, 3) == '−'
+    assert E.tanda(float('nan'), float('nan'), 'settling 2% maks (s)', 3, 3) == ''

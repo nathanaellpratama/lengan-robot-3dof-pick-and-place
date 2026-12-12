@@ -138,7 +138,7 @@ def gambar_waktu(hasil, keluar: Path, beban='0.2 kg'):
     t = d[:, M.IDX['t']]
     for nama, gaya in (('kp', '-'), ('kd', '--'), ('ki', ':')):
         axs[3].plot(t, M.kolom(d, nama)[:, 2] / M.kolom(d0, nama)[0, 2], color=WARNA['fuzzy'],
-                    linestyle=gaya, linewidth=1.4, label=f'{nama.upper()}/{nama.upper()}0 j3')
+                    linestyle=gaya, linewidth=1.4, label=f'{nama.capitalize()}/{nama.capitalize()}0 j3')
     _gaya(axs[0], f'pnp kuintik {beban}: galat ujung', 'mm')
     _gaya(axs[1], 'galat sendi j3 (siku)', 'mrad')
     _gaya(axs[2], 'torsi perintah j3', 'N·m')

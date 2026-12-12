@@ -224,14 +224,22 @@ def resolusi(nama: str):
     return None
 
 
-def tanda(a, b, nama):
+def tanda(a, b, nama, ts_a=0, ts_b=0):
     """Banding b terhadap a (lebih kecil = lebih baik): '+' b lebih baik berarti, '−' lebih buruk
-    berarti, '' tidak berarti / tidak berlaku."""
-    res = resolusi(nama)
-    if res is None or any(isinstance(x, float) and math.isnan(x) for x in (a, b)):
+    berarti, '' tidak berarti / tidak berlaku.
+    - metrik tanpa resolusi di langkah 2 (variasi torsi, N·m/s): hanya syarat relatif 5%
+    - settling: tidak settle (semua run) lebih buruk daripada settle; keduanya tidak settle -> ''"""
+    if ts_a or ts_b:
+        if ts_a and not ts_b:
+            return '+'
+        if ts_b and not ts_a:
+            return '−'
         return ''
+    if any(isinstance(x, float) and math.isnan(x) for x in (a, b)):
+        return ''
+    res = resolusi(nama)
     d = b - a
-    if abs(d) < res or abs(d) < 0.05 * max(abs(a), 1e-300):
+    if (res is not None and abs(d) < res) or abs(d) < 0.05 * max(abs(a), 1e-300):
         return ''
     return '+' if d < 0 else '−'
 
@@ -258,7 +266,7 @@ def fmt(x, n_ts=0, n=1, sd=0.0):
     if n_ts:
         return f'> jendela ({n_ts}/{n})' if n_ts == n else f'{x:.4g} ({n_ts}/{n} tidak settle)'
     s = f'{x:.4g}'
-    if sd and sd > 0:
+    if sd and sd > 1e-9 * max(abs(x), 1e-12):         # sebaran pembulatan float (~1e-16) tidak ditulis
         s += f' ± {sd:.2g}'
     return s
 
@@ -287,7 +295,8 @@ def markdown(hasil) -> str:
          f'N = {N_ULANG} run per kasus (deterministik); pnp_derau: 1 run x {len(BENIH_DERAU)} benih '
          f'{BENIH_DERAU} (rata-rata ± simpangan baku antar-benih).',
          'Kolom tanda (hanya metrik utama): + = lebih baik dari PID nominal secara berarti, − = lebih buruk '
-         'secara berarti (relatif ≥ 5% dan ≥ resolusi), kosong = tidak berarti. Semua metrik lebih kecil = lebih baik.', '']
+         'secara berarti (relatif ≥ 5% dan ≥ resolusi; variasi torsi tanpa resolusi di langkah 2: relatif ≥ 5% saja; '
+         'tidak settle lebih buruk dari settle), kosong = tidak berarti. Semua metrik lebih kecil = lebih baik.', '']
     for (sk, lab), per_k in hasil.items():
         a0 = per_k['pid_nominal'][0]
         L += [f'## {sk}, {lab}', '']
@@ -302,9 +311,10 @@ def markdown(hasil) -> str:
                 x, sd, ts, n = per_k[k][0][nama]
                 sel.append(fmt(x, ts, n, sd))
             if nama in utama:
-                t1 = tanda(a0[nama][0], per_k['pid_tinggi'][0][nama][0], nama)
-                t2 = tanda(a0[nama][0], per_k['fuzzy'][0][nama][0], nama)
-                t3 = tanda(per_k['pid_tinggi'][0][nama][0], per_k['fuzzy'][0][nama][0], nama)
+                a1, a2 = per_k['pid_tinggi'][0][nama], per_k['fuzzy'][0][nama]
+                t1 = tanda(a0[nama][0], a1[0], nama, a0[nama][2], a1[2])
+                t2 = tanda(a0[nama][0], a2[0], nama, a0[nama][2], a2[2])
+                t3 = tanda(a1[0], a2[0], nama, a1[2], a2[2])
                 nm = f'**{nama}**'
             else:
                 t1 = t2 = t3 = ''
@@ -312,6 +322,12 @@ def markdown(hasil) -> str:
             L.append(f'| {nm} | {sel[0]} | {sel[1]} | {t1} | {sel[2]} | {t2} | {t3} |')
         L.append('')
     return '\n'.join(L)
+
+
+KETERANGAN = ('N = 3 run per kasus (deterministik, sebaran 0); pnp_derau: rata-rata ± simpangan baku 5 benih. '
+              '(+) / (−) = lebih baik / lebih buruk dari PID nominal secara berarti (relatif ≥ 5% dan ≥ resolusi '
+              'langkah 2; variasi torsi: relatif ≥ 5% saja; tidak settle lebih buruk dari settle). '
+              'Semua metrik: lebih kecil = lebih baik. Tabel semua metrik: tahap5_evaluasi_tabel_lengkap.md.')
 
 
 def ringkasan_utama(hasil) -> str:
@@ -328,7 +344,8 @@ def ringkasan_utama(hasil) -> str:
                     continue
                 s = fmt(x, ts, n, sd)
                 if k != 'pid_nominal':
-                    t = tanda(per_k['pid_nominal'][0][nama][0], x, nama)
+                    a0 = per_k['pid_nominal'][0][nama]
+                    t = tanda(a0[0], x, nama, a0[2], ts)
                     s += {'+': ' (+)', '−': ' (−)'}.get(t, '')
                 sel.append(s)
             L.append(f'| {sk} | {lab} | {nama} | ' + ' | '.join(sel) + ' |')
@@ -353,8 +370,12 @@ def main(argv=None):
         if kode:
             sys.exit(kode)
     hasil = kumpulkan()
-    (AKAR / 'tabel_lengkap.md').write_text(markdown(hasil))
-    (AKAR / 'tabel_ringkas.md').write_text(ringkasan_utama(hasil))
+    docs = Path.home() / 'ros2_ws' / 'docs'
+    for nama, isi in (('tabel_lengkap.md', markdown(hasil)),
+                      ('tabel_ringkas.md', '# Evaluasi tahap 5: metrik utama\n\n' + KETERANGAN + '\n\n'
+                       + ringkasan_utama(hasil) + '\n')):
+        (AKAR / nama).write_text(isi)
+        (docs / f'tahap5_evaluasi_{nama}').write_text(isi)
     from .grafik_evaluasi import gambar_semua
     gambar_semua(hasil, AKAR)
     print(ringkasan_utama(hasil))
