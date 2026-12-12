@@ -67,5 +67,9 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('folder_rekam', default_value=''),
-        kontrol, move_group, jembatan, lantai, rviz,
+        # rviz HARUS sebelum kontrol: launch_arguments include (rviz:=false) menimpa argumen 'rviz'
+        # launch ini, jadi kondisi IfCondition harus dievaluasi lebih dulu (kalau tidak, RViz
+        # MoveIt tidak pernah jalan). GroupAction ber-scope tidak dipakai karena event handler
+        # spawner di kontrol.launch.py lalu kehilangan argumennya.
+        rviz, kontrol, move_group, jembatan, lantai,
     ])
