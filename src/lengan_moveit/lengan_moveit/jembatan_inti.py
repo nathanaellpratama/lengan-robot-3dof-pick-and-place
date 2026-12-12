@@ -6,6 +6,8 @@ Alur satu goal (rancangan tahap 6, docs/penjelasan.md):
      diganti PERSIS dengan referensi itu supaya referensi tidak melompat
   3. validasi SETIAP 1 ms (interpolasi identik C++): batas sendi, lantai/kolom (validasi.validasi),
      |qd| <= 3 rad/s, torsi model <= 5 N·m dengan beban 0.2 kg
+  2b. pose AKHIR harus bahu depan / siku atas (cabang.jaga_cabang; tambahan setelah langkah B:
+     ik_aman dengan q_ref bisa memberi cabang lain di dekat sumbu)
   4. selesai ditentukan dari /joint_states (R2): waktu >= durasi dan |q - q_akhir| <= TOL_SELESAI
      terus-menerus selama JENDELA_SELESAI; batas waktu durasi + TAMBAHAN_TIMEOUT
 """
@@ -19,6 +21,8 @@ from lengan_kinematika import dinamika as D
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
+
+from . import cabang as C
 
 SENDI = ('joint1', 'joint2', 'joint3')
 TOL_AWAL = 0.01            # rad, titik pertama vs referensi yang sedang ditahan
@@ -129,6 +133,10 @@ def siapkan(nama_sendi, titik, q_ref, beban: float = BEBAN_VALIDASI, tol_awal: f
             pool=None, n_potong: int = 1):
     """Langkah 1-3. Kembalikan (trajektori siap kirim, selisih titik awal, hasil validasi)."""
     traj = dari_titik(nama_sendi, titik)
+    try:
+        C.jaga_cabang(traj.titik[-1].q, 'pose akhir')
+    except C.CabangDitolak as e:
+        raise GoalDitolak(str(e)) from None
     selisih = ganti_titik_awal(traj, q_ref, tol_awal)
     h = periksa_lintasan(traj, beban, pool, n_potong)
     return traj, selisih, h

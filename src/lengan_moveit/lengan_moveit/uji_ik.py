@@ -20,6 +20,8 @@ import numpy as np
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import validasi as V
 
+from .cabang import label_cabang  # noqa: F401  (dipindah ke cabang.py, perilaku sama)
+
 AKAR = Path.home() / 'ros2_ws' / 'hasil' / 'tahap6' / 'langkah_b'
 HOME = np.array([0.0, 0.5, -1.0])
 SENDI = ('joint1', 'joint2', 'joint3')
@@ -108,19 +110,6 @@ def semua_target():
 
 
 # ------------------------------------------------------------------ penilaian (tanpa ROS)
-def _beda_sudut(a, b):
-    d = np.asarray(a, float) - np.asarray(b, float)
-    d[0] = (d[0] + math.pi) % (2 * math.pi) - math.pi
-    return float(np.linalg.norm(d))
-
-
-def label_cabang(q):
-    """(bahu, siku) dari solusi ik_semua(fk(q)) terdekat dengan q (q1 dibungkus untuk pencocokan)."""
-    sol = K.ik_semua(K.fk(q), q[0])
-    s = min(sol, key=lambda x: _beda_sudut(x.q, q))
-    return s.bahu, s.siku, _beda_sudut(s.q, q)
-
-
 def nilai(target, q, konvergen):
     """Catatan satu panggilan. q = None bila tidak konvergen."""
     r = {'konvergen': bool(konvergen)}
