@@ -359,10 +359,12 @@ def main(argv=None):
     ap.add_argument('--jalankan', action='store_true')
     ap.add_argument('--hanya-hitung', action='store_true')
     ap.add_argument('--foto', action='store_true', help='satu run dengan kamera virtual (tidak dipakai metrik)')
+    ap.add_argument('--gui', action='store_true',
+                    help='satu run dengan jendela Gazebo untuk ditonton (folder gui/, tidak dipakai metrik)')
     ap.add_argument('--n', type=int, default=10)
     ap.add_argument('--kontroler', nargs='*', default=['pid_nominal', 'pid_tinggi', 'fuzzy'])
     ap.add_argument('--massa', nargs='*', type=float, default=[SK.massa(0.1), SK.massa(0.2)])
-    ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 107)))
+    ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 89)))   # <= 101
     a = ap.parse_args(argv)
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     akar = SK.akar_hasil() / 'tahap7' / '7D'
@@ -386,6 +388,17 @@ def main(argv=None):
         print(json.dumps(J.ke_json({k: v for k, v in hasil.items() if k != 'keterjangkauan'}), indent=1)[:3000])
         for k, v in hasil['keterjangkauan'].items():
             print(k, np.round(v['q'], 4), f"phi {v['kemiringan_gripper_deg']:+.3f} deg", v['validasi'])
+    if a.gui:
+        a.foto = False
+        rk = buat_rencana(a.n, max(a.massa) + GR.massa_total())
+        f = akar / 'gui' / f'massa_{a.massa[-1]:g}'
+        for x in f.glob('run1*'):
+            x.unlink()
+        d = dunia(rk, a.massa[-1])
+        d.pose_setiap = 5
+        print(f'== GUI {a.kontroler[0]} {a.massa[-1]:g} kg: {rk.n} siklus, {rk.rencana.traj.durasi:.1f} s', flush=True)
+        MI.jalankan(rk.rencana, d, a.kontroler[0], f, 1, kamera=KAMERA, gui=True)
+        return 0
     if a.jalankan or a.hanya_hitung or a.foto:
         rk = None
         for k in (a.kontroler[:1] if a.foto else a.kontroler):

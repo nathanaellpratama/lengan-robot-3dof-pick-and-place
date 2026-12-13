@@ -167,7 +167,7 @@ def param_kontroler(kontroler: str) -> dict:
 
 
 def jalankan(rencana: S.Rencana, dunia: Dunia, kontroler: str, folder: Path, i: int = 1,
-             foto: str = '', gripper: str = 'true', kamera: str = ''):
+             foto: str = '', gripper: str = 'true', kamera: str = '', gui: bool = False):
     """Satu run Gazebo: world + G2, referensi `rencana`, log kontroler + kejadian + pose objek."""
     folder.mkdir(parents=True, exist_ok=True)
     nama_run = f'run{i}'
@@ -176,7 +176,7 @@ def jalankan(rencana: S.Rencana, dunia: Dunia, kontroler: str, folder: Path, i: 
     ft = folder / f'{nama_run}_world.sdf'
     ft.write_text(sdf_g2(dunia, folder, nama_run))
     J.Gazebo = kelas_gazebo(ft, foto, gripper, kamera)
-    data, cek = J.jalankan_satu(rencana, param_kontroler(kontroler), folder, i, False, 0.0)
+    data, cek = J.jalankan_satu(rencana, param_kontroler(kontroler), folder, i, gui, 0.0)
     return data, cek
 
 
