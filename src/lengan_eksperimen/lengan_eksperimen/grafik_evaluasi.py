@@ -113,7 +113,7 @@ def gambar_derau(hasil, keluar: Path, benih):
         _gaya(ax, judul, sat)
     h, l = axs.flat[0].get_legend_handles_labels()
     fig.legend(h, l, loc='upper center', ncol=3, frameon=False, fontsize=9)
-    fig.text(0.01, 0.005, f'pnp_derau (pnp kuintik, 0.1 kg). Batang = rata-rata {len(benih)} benih {benih}, '
+    fig.text(0.01, 0.005, f"pnp_derau (pnp kuintik, {S.SKENARIO['pnp_derau']['beban']:g} kg). Batang = rata-rata {len(benih)} benih {benih}, "
              'garis = simpangan baku, titik = tiap benih. Metrik dari keadaan asli simulator.',
              fontsize=8, color=TEKS2)
     fig.tight_layout(rect=(0, 0.02, 1, 0.94))
@@ -121,7 +121,7 @@ def gambar_derau(hasil, keluar: Path, benih):
     plt.close(fig)
 
 
-def gambar_waktu(hasil, keluar: Path, beban='0.2 kg'):
+def gambar_waktu(hasil, keluar: Path, beban=f'{S.BEBAN_EVALUASI[-1]:g} kg'):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt

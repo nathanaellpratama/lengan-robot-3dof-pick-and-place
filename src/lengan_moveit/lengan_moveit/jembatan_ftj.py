@@ -40,6 +40,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from lengan_eksperimen import metrik as M
 
 from . import jembatan_inti as J
+from . import rintangan as RT
 
 KOLOM_QR = [M.IDX[f'qr{j}'] for j in (1, 2, 3)]
 
@@ -73,6 +74,7 @@ class Jembatan(Node):
         self.declare_parameter('tol_awal', J.TOL_AWAL)
         self.declare_parameter('folder_rekam', '')     # simpan goal (JSON) untuk analisis uji
         self.declare_parameter('proses_validasi', 8)   # proses paralel untuk validasi 1 ms
+        self.declare_parameter('rintangan', '')        # YAML kotak statis (tahap 7D: konveyor)
         kontroler = self.get_parameter('kontroler').value
         self.beban = float(self.get_parameter('beban_validasi').value)
         self.tol_awal = float(self.get_parameter('tol_awal').value)
@@ -82,6 +84,7 @@ class Jembatan(Node):
             self.folder.mkdir(parents=True, exist_ok=True)
 
         self.n_proses = int(self.get_parameter('proses_validasi').value)
+        self.rintangan = RT.muat(self.get_parameter('rintangan').value)
         # proses validasi dibuat sekali (spawn: aman terhadap thread rclpy)
         self.pool = ProcessPoolExecutor(self.n_proses, mp_context=multiprocessing.get_context('spawn'))
         self.kunci = threading.Lock()
@@ -162,7 +165,7 @@ class Jembatan(Node):
         tv = time.monotonic()
         try:
             traj, selisih, h = J.siapkan(g.joint_names, titik, q_ref, self.beban, self.tol_awal,
-                                         self.pool, 4 * self.n_proses)
+                                         self.pool, 4 * self.n_proses, self.rintangan)
         except J.GoalDitolak as e:
             catat.update(status='ditolak', alasan=str(e))
             self._simpan(catat)

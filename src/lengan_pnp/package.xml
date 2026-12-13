@@ -19,6 +19,8 @@
   <exec_depend>lengan_kontroler</exec_depend>
   <exec_depend>lengan_kinematika</exec_depend>
   <exec_depend>lengan_eksperimen</exec_depend>
+  <exec_depend>lengan_moveit</exec_depend>
+  <exec_depend>lengan_gripper</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 

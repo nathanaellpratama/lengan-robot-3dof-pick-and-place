@@ -375,6 +375,13 @@ def main(argv=None):
                  'parameter': dict(H_SABUK=H_SABUK, RHO=RHO, PANJANG=PANJANG, LEBAR=LEBAR, JARAK_OBJEK=JARAK_OBJEK,
                                    V_SABUK=V_SABUK, T_SABUK=T_SABUK, Z_ALAT=Z_ALAT)}
         (akar / 'cek.json').write_text(json.dumps(J.ke_json(hasil), indent=1))
+        from lengan_moveit import rintangan as RT
+        RT.tulis(akar / 'rintangan_konveyor.yaml', kotak_rintangan())   # untuk jembatan_ftj rintangan:=
+        from lengan_moveit import jembatan_inti as JI
+        hj = JI.validasi_paralel(rk.rencana.traj, max(a.massa) + GR.massa_total(), n_potong=1,
+                                 rintangan=tuple(kotak_rintangan()))
+        hasil['validasi_jembatan_dengan_rintangan'] = str(hj)
+        print('validasi jembatan + rintangan konveyor:', hj, flush=True)
         print(json.dumps(J.ke_json({k: v for k, v in hasil.items() if k != 'keterjangkauan'}), indent=1)[:3000])
         for k, v in hasil['keterjangkauan'].items():
             print(k, np.round(v['q'], 4), f"phi {v['kemiringan_gripper_deg']:+.3f} deg", v['validasi'])
@@ -402,3 +409,9 @@ def main(argv=None):
                       f'letak xy maks {max(s["letak_xy_mm"] for s in h["siklus"]):.2f} mm, '
                       f'galat lekat maks {max(s["galat_ujung_saat_lekat_mm"] for s in h["siklus"]):.3f} mm', flush=True)
     return 0
+
+
+def kotak_rintangan():
+    """Kotak sabuk sebagai rintangan jembatan MoveIt (lengan_moveit.rintangan)."""
+    from lengan_moveit import rintangan as RT
+    return [RT.Kotak(s.nama, tuple(s.kotak()[0]), tuple(s.kotak()[1])) for s in sabuk().values()]

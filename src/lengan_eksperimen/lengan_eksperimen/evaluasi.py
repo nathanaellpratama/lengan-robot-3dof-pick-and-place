@@ -294,7 +294,7 @@ def kumpulkan():
             rr, d1, r = muat(folder(k, f'derau_{s}', 'pnp_derau'), 'pnp_derau', 0.1)
             runs_d += rr
             d1d[s] = d1
-        hasil.setdefault(('pnp_derau', f'0.1 kg, {len(BENIH_DERAU)} benih'), {})[k] = (
+        hasil.setdefault(('pnp_derau', f"{S.SKENARIO['pnp_derau']['beban']:g} kg, {len(BENIH_DERAU)} benih"), {})[k] = (
             *agregat(runs_d, 'pnp_derau'), runs_d, d1d, r)
     return hasil
 
