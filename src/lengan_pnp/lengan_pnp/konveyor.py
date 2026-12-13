@@ -44,6 +44,7 @@ Z_ALAT = H_SABUK + MI.A / 2 + MI.TINGGI_CENGKERAM   # z tool0 di ambil/letak
 CELAH_RINTANGAN = _p(2e-3)              # celah minimum lengan/gripper/objek dibawa ke sabuk
 STASIUN = {'masuk_atas': 145.0, 'masuk_bawah': 215.0, 'keluar_atas': 35.0, 'keluar_bawah': 325.0}
 WARNA_SABUK = (0.18, 0.18, 0.20)
+KAMERA = '0.05,-0.80,0.62,0.0,0.02,0.0'   # kamera foto konveyor (skala 1, dikali s): dari -> ke
 WARNA_RANGKA = (0.55, 0.57, 0.60)
 
 
@@ -159,7 +160,7 @@ def dunia(rk: RencanaKonveyor, massa: float) -> MI.Dunia:
         yaw = math.atan2(sy, sx)
         for j, c in enumerate(cs):
             x = sx - (j + 1) * JARAK_OBJEK
-            d.objek.append(MI.Objek(nama_objek(c), massa, x, sy, yaw))
+            d.objek.append(MI.Objek(nama_objek(c), massa, x, sy, yaw, H_SABUK))
             posisi[c] = nama
     # objek dalam pose awal duduk di atas sabuk
     di_sabuk = {n: list(cs) for n, cs in antre.items()}
@@ -399,7 +400,7 @@ def main(argv=None):
                     d = dunia(rk, m)
                     d.pose_setiap = 5
                     print(f'== {k} {m:g} kg: {rk.n} siklus, durasi referensi {rk.rencana.traj.durasi:.1f} s', flush=True)
-                    MI.jalankan(rk.rencana, d, k, f, 1, foto=foto)
+                    MI.jalankan(rk.rencana, d, k, f, 1, foto=foto, kamera=KAMERA if a.foto else '')
                 if a.foto:
                     continue
                 h = analisis(f, rk, m)

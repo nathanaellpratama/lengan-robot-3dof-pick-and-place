@@ -50,10 +50,11 @@ class Objek:
     x: float
     y: float
     yaw: float | None = None             # None = menghadap sumbu kolom
+    z_dasar: float = 0.0                 # tinggi alas objek (lantai 0; sabuk konveyor H_SABUK)
 
     def pose(self):
         yaw = TL.yaw_titik((self.x, self.y)) if self.yaw is None else self.yaw
-        return (self.x, self.y, A / 2, yaw)
+        return (self.x, self.y, self.z_dasar + A / 2, yaw)
 
 
 @dataclass
@@ -119,7 +120,7 @@ def visual_meja(objek_xy, tujuan_xy) -> str:
 
 
 # ------------------------------------------------------------------ peluncur Gazebo
-def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true'):
+def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true', kamera: str = ''):
     """Pengganti jalankan.Gazebo: pnp.launch.py dengan potongan world G2 (objek ada sejak t = 0)."""
 
     class GazeboG2:
@@ -130,6 +131,8 @@ def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true'):
                    f'gripper:={gripper}', 'meja:=false', 'objek:=false', f'tambahan:={tambahan}']
             if foto:
                 arg.append(f'foto:={foto}')
+            if kamera:
+                arg.append(f'kamera:={kamera}')
             self.p = subprocess.Popen(['ros2', 'launch', 'lengan_pnp', 'pnp.launch.py', *arg],
                                       stdout=self.f, stderr=subprocess.STDOUT, env=env,
                                       start_new_session=True)
@@ -164,7 +167,7 @@ def param_kontroler(kontroler: str) -> dict:
 
 
 def jalankan(rencana: S.Rencana, dunia: Dunia, kontroler: str, folder: Path, i: int = 1,
-             foto: str = '', gripper: str = 'true'):
+             foto: str = '', gripper: str = 'true', kamera: str = ''):
     """Satu run Gazebo: world + G2, referensi `rencana`, log kontroler + kejadian + pose objek."""
     folder.mkdir(parents=True, exist_ok=True)
     nama_run = f'run{i}'
@@ -172,14 +175,17 @@ def jalankan(rencana: S.Rencana, dunia: Dunia, kontroler: str, folder: Path, i: 
         (folder / (nama_run + akhiran)).unlink(missing_ok=True)
     ft = folder / f'{nama_run}_world.sdf'
     ft.write_text(sdf_g2(dunia, folder, nama_run))
-    J.Gazebo = kelas_gazebo(ft, foto, gripper)
+    J.Gazebo = kelas_gazebo(ft, foto, gripper, kamera)
     data, cek = J.jalankan_satu(rencana, param_kontroler(kontroler), folder, i, False, 0.0)
     return data, cek
 
 
 def baca_pose(f: Path) -> tuple[list[str], np.ndarray]:
-    kepala = f.open().readline().strip().split(',')
-    return kepala, np.loadtxt(f, delimiter=',', skiprows=1, ndmin=2)
+    """Berkas pose plugin; baris terakhir yang terpotong (Gazebo dimatikan saat menulis) diabaikan."""
+    baris = f.read_text().split('\n')
+    kepala = baris[0].strip().split(',')
+    isi = [b for b in baris[1:] if b.count(',') == len(kepala) - 1 and not b.endswith(',')]
+    return kepala, np.loadtxt(isi, delimiter=',', ndmin=2)
 
 
 def baca_kejadian(f: Path) -> list[dict]:

@@ -12,7 +12,10 @@
 //             kemiringan objek dari tegak <= tol_miring.
 //           Bila gagal: tidak lekat, tanpa coba ulang (aturan rancangan tahap 7).
 //   lepas : hapus sendi (tanpa syarat).
-//   gerak : konveyor, objek diberi perintah kecepatan (vx, vy) setiap langkah pada [t, t_akhir);
+//   gerak : konveyor, objek diberi perintah kecepatan world (vx, vy) setiap langkah pada [t, t_akhir)
+//           (diubah ke frame model, karena LinearVelocityCmd berada di frame model), menuju
+//           target perpindahan v (t_akhir - t) dengan umpan balik posisi per langkah; baris
+//           kejadian 'gerak' mencatat waktu selesai dan sisa jarak (kolom jarak);
 //           pada langkah t_akhir kecepatan diperintah nol satu langkah, lalu perintah dilepas.
 //
 // Keluaran (teks, ditulis per baris): berkas kejadian (satu baris per kejadian beserta nilai
@@ -59,6 +62,8 @@ struct Kejadian
   bool selesai{false};
   bool aktif{false};      // gerak sedang berjalan
   bool henti{false};      // gerak: langkah perintah nol sudah dikirim
+  gz::math::Vector3d target;  // gerak: posisi akhir = posisi awal + v (t_akhir - t)
+  double sisa_akhir{0.0}, t_selesai{0.0};
 };
 
 struct Objek
@@ -127,10 +132,11 @@ public:
   {
     if (_info.paused) return;
     const double t = std::chrono::duration<double>(_info.simTime).count();
+    const double dt = std::chrono::duration<double>(_info.dt).count();
     if (!siap(_ecm)) return;
     for (auto &k : kejadian_) {
       if (k.selesai) continue;
-      if (k.jenis == "gerak") { gerak(k, t, _ecm); continue; }
+      if (k.jenis == "gerak") { gerak(k, t, dt, _ecm); continue; }
       if (t + 1e-9 < k.t) continue;
       k.selesai = true;
       if (k.jenis == "lekat") lekat(k, t, _info.iterations, _ecm);
@@ -213,21 +219,40 @@ private:
     catat(k, t, it, ok, NAN, NAN, NAN, NAN);
   }
 
-  void gerak(Kejadian &k, double t, EntityComponentManager &_ecm)
+  void gerak(Kejadian &k, double t, double dt, EntityComponentManager &_ecm)
   {
+    // Sabuk: objek dibawa ke target perpindahan v (t_akhir - t) dengan kecepatan maks |v|.
+    // Perintah tiap langkah = min(|v|, sisa/dt) ke arah target (umpan balik posisi), karena
+    // gesekan dengan permukaan mengurangi kecepatan ~mu g dt per langkah; selesai bila sisa
+    // < 1e-5 m atau t > t_akhir + 1 s, lalu satu langkah perintah nol dan perintah dilepas.
     auto it_o = objek_.find(k.objek);
     if (it_o == objek_.end() || t + 1e-9 < k.t) return;
     Entity m = it_o->second.model;
-    if (t + 1e-9 < k.t_akhir) {
-      atur_kecepatan(m, gz::math::Vector3d(k.vx, k.vy, 0.0), _ecm);
+    auto pose = gz::sim::worldPose(m, _ecm);
+    if (!k.aktif) {
+      k.target = pose.Pos() + gz::math::Vector3d(k.vx, k.vy, 0.0) * (k.t_akhir - k.t);
       k.aktif = true;
+    }
+    gz::math::Vector3d sisa = k.target - pose.Pos();
+    sisa.Z(0.0);
+    const double laju = std::hypot(k.vx, k.vy);
+    if (!k.henti && sisa.Length() > 1e-5 && t < k.t_akhir + 1.0) {
+      gz::math::Vector3d v = sisa / dt;
+      if (v.Length() > laju) v = v.Normalized() * laju;
+      // LinearVelocityCmd di frame MODEL: kecepatan world diputar balik dengan orientasi model
+      atur_kecepatan(m, pose.Rot().RotateVectorReverse(v), _ecm);
     } else if (!k.henti) {
       atur_kecepatan(m, gz::math::Vector3d::Zero, _ecm);   // satu langkah perintah nol
       k.henti = true;
+      k.sisa_akhir = sisa.Length();
+      k.t_selesai = t;
     } else {
       _ecm.RemoveComponent<gz::sim::components::LinearVelocityCmd>(m);
       _ecm.RemoveComponent<gz::sim::components::AngularVelocityCmd>(m);
       k.selesai = true;
+      if (f_kejadian_.is_open())
+        f_kejadian_ << "gerak," << k.objek << "," << k.t << "," << k.t_selesai << ",0,1," << k.sisa_akhir
+                    << ",nan,nan,nan" << std::endl;
     }
   }
 

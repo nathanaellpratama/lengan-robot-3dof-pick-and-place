@@ -10,6 +10,7 @@ Argumen:
     massa_objek:=<kg>        massa kubus (> 0; bawaan 0.1 kg x s^3)
     meja:=true|false         meja kerja + zona (visual saja)
     tambahan:=<berkas>       potongan SDF (objek + plugin G2 terjadwal), dipakai lengan_pnp.misi
+    kamera:=x,y,z,x,y,z      pose kamera GUI/foto (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
     gui, rviz, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
@@ -70,25 +71,30 @@ def buat_dunia(context):
     return aksi
 
 
-def sensor_kamera(folder: str) -> str:
+def sensor_kamera(folder: str, pose: str) -> str:
     """Sistem Sensors + kamera statis di pose kamera GUI; PNG disimpan selama topik dilanggan."""
     return (f'<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
             f'<render_engine>ogre2</render_engine></plugin>'
-            f'<model name="kamera_foto"><static>true</static><pose>{TL.pose_kamera()}</pose>'
+            f'<model name="kamera_foto"><static>true</static><pose>{pose}</pose>'
             f'<link name="l"><sensor name="cam" type="camera"><camera><horizontal_fov>1.05</horizontal_fov>'
             f'<image><width>1280</width><height>800</height></image><clip><near>0.02</near>'
             f'<far>{SK.panjang(40)}</far></clip><save enabled="true"><path>{folder}</path></save></camera>'
             f'<always_on>1</always_on><update_rate>2</update_rate></sensor></link></model>')
 
 
-def tulis_world(foto: str, tambahan: str = '') -> str:
+def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
     """World tahap 7 ditulis saat launch (pose kamera bergantung skala). Fisika = lengan.sdf tahap 3."""
     dasar = open(os.path.join(get_package_share_directory('lengan_gazebo'), 'worlds', 'lengan.sdf')).read()
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
-    ekstra = (sensor_kamera(foto) if foto else '') + (open(tambahan).read() if tambahan else '')
-    teks = TL.sdf_world(dasar, gui, TL.pose_kamera(), ekstra)
+    if kamera:                       # 'x,y,z,x,y,z' (skala 1, dikali s): dari -> ke
+        v = [float(x) for x in kamera.split(',')]
+        pose = TL.pose_kamera(tuple(v[:3]), tuple(v[3:]))
+    else:
+        pose = TL.pose_kamera()
+    ekstra = (sensor_kamera(foto, pose) if foto else '') + (open(tambahan).read() if tambahan else '')
+    teks = TL.sdf_world(dasar, gui, pose, ekstra)
     f = os.path.join(tempfile.mkdtemp(prefix='lengan_pnp_'), 'lengan_pnp.sdf')
     open(f, 'w').write(teks)
     return f
@@ -96,7 +102,8 @@ def tulis_world(foto: str, tambahan: str = '') -> str:
 
 def buat_gazebo(context):
     foto = LaunchConfiguration('foto').perform(context)
-    world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context))
+    world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context),
+                        LaunchConfiguration('kamera').perform(context))
     gui = LaunchConfiguration('gui').perform(context) == 'true'
     gz_args = ('' if gui else '-s ') + ('--headless-rendering ' if foto and not gui else '') + '-v 2 ' + world
     return [IncludeLaunchDescription(
@@ -152,6 +159,8 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('foto', default_value='', description='folder PNG kamera virtual'),
+        DeclareLaunchArgument('kamera', default_value='',
+                              description="pose kamera 'x,y,z,x,y,z' (dari, ke; skala 1, dikali s)"),
         DeclareLaunchArgument('tambahan', default_value='',
                               description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
         rviz, penanda, gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
