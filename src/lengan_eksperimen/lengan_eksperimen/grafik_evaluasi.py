@@ -3,6 +3,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lengan_kinematika import skala as SK
+
 from . import metrik as M
 from . import skenario as S
 
@@ -161,4 +163,6 @@ def gambar_semua(hasil, akar: Path):
                      ('tahap5_evaluasi_derau.png', lambda p: gambar_derau(hasil, p, BENIH_DERAU)),
                      ('tahap5_evaluasi_waktu.png', lambda p: gambar_waktu(hasil, p))):
         fn(akar / nama)
-        (docs / nama).write_bytes((akar / nama).read_bytes())
+        awalan = SK.awalan_docs()          # None = docs tidak ditimpa (LENGAN_HASIL diset)
+        if awalan is not None:
+            (docs / f'{awalan}{nama}').write_bytes((akar / nama).read_bytes())

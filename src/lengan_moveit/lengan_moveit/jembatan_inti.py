@@ -18,6 +18,7 @@ import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 
 from lengan_kinematika import dinamika as D
+from lengan_kinematika import skala as SK
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
@@ -29,8 +30,8 @@ TOL_AWAL = 0.01            # rad, titik pertama vs referensi yang sedang ditahan
 TOL_SELESAI = 2e-3         # rad, |q - q_akhir| per sendi (<= 0.7 mm di ujung pada 0.35 m)
 JENDELA_SELESAI = 0.1      # s, lama berturut-turut dalam toleransi
 TAMBAHAN_TIMEOUT = 2.0     # s, batas waktu = durasi + ini
-BEBAN_VALIDASI = 0.2       # kg, beban terberat evaluasi (torsi model dicek dengan beban ini)
-V_MAKS_FISIK = 3.0         # rad/s, batas URDF
+BEBAN_VALIDASI = SK.massa(0.2)       # kg, beban terberat evaluasi (torsi model dicek dengan beban ini)
+V_MAKS_FISIK = SK.KECEPATAN_MAKS         # rad/s, batas URDF
 # Pose aman (margin 5 mm) yang jalur lurus sendinya dari HOME menembus lantai (link3, -10 mm):
 # contoh uji bahwa validasi memeriksa SELURUH lintasan, bukan hanya kedua ujung
 KASUS_LANTAI_DARI_HOME = (0.0, 0.05, -2.55)

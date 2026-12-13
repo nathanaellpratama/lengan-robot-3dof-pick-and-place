@@ -18,23 +18,24 @@ from pathlib import Path
 import numpy as np
 
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 from lengan_kinematika import validasi as V
 
 from .cabang import label_cabang  # noqa: F401  (dipindah ke cabang.py, perilaku sama)
 
-AKAR = Path.home() / 'ros2_ws' / 'hasil' / 'tahap6' / 'langkah_b'
+AKAR = SK.akar_hasil() / 'tahap6' / 'langkah_b'
 HOME = np.array([0.0, 0.5, -1.0])
 SENDI = ('joint1', 'joint2', 'joint3')
 
 N_UTAMA, BENIH_UTAMA = 500, 2026
-RHO_UTAMA, Z_UTAMA, PHI_UTAMA = (0.10, 0.30), (0.02, 0.15), (-math.pi / 2, math.pi / 2)
+RHO_UTAMA, Z_UTAMA, PHI_UTAMA = (SK.panjang(0.10), SK.panjang(0.30)), (SK.panjang(0.02), SK.panjang(0.15)), (-math.pi / 2, math.pi / 2)
 N_BATAS_PER_KELOMPOK, BENIH_BATAS = 10, 2027
 KELOMPOK_BATAS = ('jangkau_maks', 'jangkau_min', 'dekat_sumbu')
 BENIH_TEBAKAN_ACAK = 3026
 TEBAKAN = ('a_ik_aman', 'b_home', 'c_acak')
 
 TIMEOUT_IK = 0.05        # s, sama dengan kinematics.yaml
-TOL_FK = 1e-4            # m
+TOL_FK = SK.panjang(1e-4)            # m
 TOL_JARAK = 1e-3         # rad
 
 
@@ -66,7 +67,7 @@ def target_utama():
 def _titik_batas(rng, kelompok):
     phi = rng.uniform(-math.pi / 2, math.pi / 2)
     if kelompok == 'dekat_sumbu':
-        rho, z = rng.uniform(0.003, 0.020), rng.uniform(0.15, 0.40)
+        rho, z = rng.uniform(SK.panjang(0.003), SK.panjang(0.020)), rng.uniform(SK.panjang(0.15), SK.panjang(0.40))
         phi = rng.uniform(-math.pi, math.pi)
         return (rho * math.cos(phi), rho * math.sin(phi), z)
     if kelompok == 'jangkau_maks':

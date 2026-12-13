@@ -21,11 +21,20 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from lengan_kinematika import skala as SK
+
 from . import metrik as M
 from . import penyetelan as P
 from . import skenario as S
 
-C_FUZZY = 4.0                     # dipilih di langkah 6, dikonfirmasi pengguna 2026-12-12
+# c fuzzy: satu sumber = fuzzy.c di berkas kontroler skala ini (skala 1: 4.0, dipilih di langkah 6,
+# dikonfirmasi pengguna 2026-12-12; skala lain: hasil penyetelan ulang S3)
+def _c_dari_yaml() -> float:
+    f = SK.path_kontroler()
+    return float(yaml.safe_load(f.read_text())['kontroler_sendi']['ros__parameters']['fuzzy']['c'])
+
+
+C_FUZZY = _c_dari_yaml()
 # benih derau: 2026 (beku) + 4 benih lain, ditetapkan 2026-12-12 sebelum evaluasi. Aliran derau
 # sendi j memakai benih + j (j = 0..2), jadi benih berjarak >= 3 agar alirannya tidak tumpang tindih
 BENIH_DERAU = (2026, 3026, 4026, 5026, 6026)
@@ -33,7 +42,7 @@ N_ULANG = 3
 SKENARIO_BEBAN = ('tahan', 'step', 'pnp_kuintik', 'pnp_kubik')   # x S.BEBAN_EVALUASI
 KONTROLER = ('pid_nominal', 'pid_tinggi', 'fuzzy')
 NAMA_KONTROLER = {'pid_nominal': 'PID nominal', 'pid_tinggi': 'PID tinggi', 'fuzzy': 'PID-fuzzy'}
-AKAR = Path.home() / 'ros2_ws' / 'hasil' / 'tahap5' / 'evaluasi'
+AKAR = SK.akar_hasil() / 'tahap5' / 'evaluasi'
 
 
 def cek_definisi():
@@ -50,7 +59,7 @@ def gain_kontroler(nama: str):
     if nama == 'pid_nominal':
         return None
     from ament_index_python.packages import get_package_share_directory
-    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / 'kontroler.yaml'
+    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / SK.berkas_kontroler()
     p = yaml.safe_load(f.read_text())['kontroler_sendi']['ros__parameters']
     if nama == 'pid_tinggi':                          # 1.5 Kp0, Ki0, 2 Kd0, mode tetap
         return dict(penentu_gain='tetap', kp=[1.5 * x for x in p['kp']], ki=list(p['ki']),
@@ -100,9 +109,9 @@ def cek_param(f: Path, k: str, sk: str, benih=None):
         assert not p.get('derau', {}).get('aktif', False), f
 
 
-def jalankan_semua(domain: int):
+def jalankan_semua(domain: int, kontroler=None):
     AKAR.mkdir(parents=True, exist_ok=True)
-    tugas = daftar_tugas()
+    tugas = [t for t in daftar_tugas() if kontroler is None or t[0] in kontroler]
     for i, (k, label, sk, arg, n) in enumerate(tugas, 1):
         f = folder(k, label, sk)
         if lengkap(f, n):
@@ -357,6 +366,8 @@ def main(argv=None):
     ap.add_argument('--domain', type=int, default=87)
     ap.add_argument('--rencana', action='store_true')
     ap.add_argument('--hanya-hitung', action='store_true')
+    ap.add_argument('--kontroler', nargs='*', choices=KONTROLER,
+                    help='hanya kontroler ini (untuk menjalankan beberapa proses paralel, domain berbeda)')
     a = ap.parse_args(argv)
     cek_definisi()
     if a.rencana:
@@ -366,16 +377,20 @@ def main(argv=None):
         print(f'total {sum(x[4] for x in t)} run')
         return 0
     if not a.hanya_hitung:
-        kode = jalankan_semua(a.domain)
+        kode = jalankan_semua(a.domain, a.kontroler)
         if kode:
             sys.exit(kode)
+        if a.kontroler:
+            return 0                  # sebagian kontroler: tabel dibuat setelah semua selesai
     hasil = kumpulkan()
     docs = Path.home() / 'ros2_ws' / 'docs'
+    awalan = SK.awalan_docs()         # None = jangan menimpa docs (LENGAN_HASIL diset)
     for nama, isi in (('tabel_lengkap.md', markdown(hasil)),
                       ('tabel_ringkas.md', '# Evaluasi tahap 5: metrik utama\n\n' + KETERANGAN + '\n\n'
                        + ringkasan_utama(hasil) + '\n')):
         (AKAR / nama).write_text(isi)
-        (docs / f'tahap5_evaluasi_{nama}').write_text(isi)
+        if awalan is not None:
+            (docs / f'{awalan}tahap5_evaluasi_{nama}').write_text(isi)
     from .grafik_evaluasi import gambar_semua
     gambar_semua(hasil, AKAR)
     print(ringkasan_utama(hasil))

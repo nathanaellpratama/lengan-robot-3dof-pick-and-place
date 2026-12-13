@@ -25,7 +25,7 @@ from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PythonExpression
+from launch.substitutions import Command, EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -66,6 +66,7 @@ def generate_launch_description():
         ' q3_awal:=', LaunchConfiguration('q3_awal'),
         ' controllers:=', LaunchConfiguration('controllers'),
         ' massa_beban:=', LaunchConfiguration('massa_beban'),
+        ' skala:=', LaunchConfiguration('skala'),
     ]), value_type=str)
 
     # "-r" = langsung jalan, "-s" = server saja (tanpa GUI)
@@ -102,6 +103,8 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('mulai_tertahan', default_value='false'),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
+        # skala lengan (lengan_description/config/skala.yaml); bawaan dari LENGAN_SKALA, sama dengan Python
+        DeclareLaunchArgument('skala', default_value=EnvironmentVariable('LENGAN_SKALA', default_value='1.0')),
         gazebo, rsp, spawn, clock, rviz,
         RegisterEventHandler(OnProcessExit(target_action=spawn,
                                            on_exit=[OpaqueFunction(function=buat_spawner)])),

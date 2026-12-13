@@ -1,0 +1,53 @@
+# Satu sumber parameter dimensi, massa, dan batas lengan (S2, cabang skala4).
+# Skala s dipilih lewat variabel lingkungan LENGAN_SKALA (bawaan 1). Launch meneruskannya ke
+# argumen Xacro `skala`; modul Python membaca lewat lengan_kinematika/skala.py.
+# Nilai pada skala s = dasar * s ** pangkat[jenis]. Lihat docs/kajian_skala.md.
+dasar:              # skala 1 = tahap 1-6
+  L1: 0.10          # m
+  L2: 0.20
+  L3: 0.15
+  r1: 0.030
+  r2: 0.020
+  r3: 0.015
+  r_alas: 0.06
+  t_alas: 0.01
+  col_mulai1: 0.011 # m, pangkal link1 tanpa collision
+  sisi_kubus: 0.03  # m, kubus beban/objek
+  m1: 0.50          # kg
+  m2: 0.30
+  m3: 0.20
+  m_alas: 0.5
+  i_alas: [4.54e-4, 4.54e-4, 9.0e-4]   # kg m^2 (ixx, iyy, izz)
+  redaman: 0.05     # N m s/rad
+jenis:
+  L1: panjang
+  L2: panjang
+  L3: panjang
+  r1: panjang
+  r2: panjang
+  r3: panjang
+  r_alas: panjang
+  t_alas: panjang
+  col_mulai1: panjang
+  sisi_kubus: panjang
+  m1: massa
+  m2: massa
+  m3: massa
+  m_alas: massa
+  i_alas: inersia
+  redaman: redaman
+pangkat:
+  panjang: 1
+  massa: 3
+  inersia: 5
+  redaman: 4.5      # kesamaan Froude: waktu x s^0.5, torsi x s^4
+  torsi: 4
+  waktu: 0.5
+# Batas sendi per skala: keputusan desain, bukan hukum pangkat (docs/keputusan_otomatis.md)
+batas:
+  '1':
+    effort: 5.0       # N m
+    kecepatan: 3.0    # rad/s
+  '4':                # S3, dari `LENGAN_SKALA=4 ros2 run lengan_eksperimen batas_skala`
+    effort: 780.0     # 2 x puncak kebutuhan misi (385.9 N m, setel_pnp, 12.8 + 1.28 kg), ke atas 10 N m
+    kecepatan: 1.4    # rad/s: ujung 1.96 m/s pada jangkauan penuh 1.4 m (permintaan: sekitar 2 m/s)

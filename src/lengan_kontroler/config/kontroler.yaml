@@ -1,5 +1,7 @@
 # Parameter controller_manager + kontroler sendi (dimuat oleh plugin gz_ros2_control).
 # Massa dan panjang di bagian "gravitasi" harus sama dengan Xacro (dicek uji tahap 4).
+# Berkas ini = skala 1. Skala lain: kontroler_s<s>.yaml, dibuat oleh
+#   LENGAN_SKALA=<s> ros2 run lengan_eksperimen buat_konfigurasi_skala
 controller_manager:
   ros__parameters:
     update_rate: 1000  # Hz, sama dengan langkah fisika Gazebo (1 ms)
@@ -35,7 +37,9 @@ kontroler_sendi:
     fuzzy:
       tabel: ""                  # "" = config/fuzzy_tabel.txt paket ini
       E0: [1.82e-3, 2.73e-3, 7.79e-3]   # rad, galat maks PID tetap di setel_pnp 0.15 kg
-      c: 1.0                     # skala normalisasi (dipilih di langkah 6 dari skenario penyetelan)
+      c: 4.0                     # skala normalisasi; dipilih di langkah 6 tahap 5 (aturan J(c) beku),
+                                 # dikonfirmasi pengguna 2026-12-12. Satu sumber: evaluasi.py membaca
+                                 # nilai ini (sebelum S2: 1.0 di sini, 4.0 di evaluasi.py)
       omega: 30.0                # rad/s, dE = omega * c * E0
       faktor_kp: [1.0, 1.5]      # x kp
       faktor_kd: [1.0, 2.0]      # x kd

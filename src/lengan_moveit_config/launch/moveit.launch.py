@@ -19,14 +19,17 @@ from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
 
+from lengan_kinematika import skala as SK  # noqa: E402
+
+
 def generate_launch_description():
     share = get_package_share_directory('lengan_moveit_config')
     urdf = os.path.join(get_package_share_directory('lengan_description'), 'urdf', 'lengan.urdf.xacro')
     mc = (MoveItConfigsBuilder('lengan3dof', package_name='lengan_moveit_config')
-          .robot_description(file_path=urdf)
+          .robot_description(file_path=urdf, mappings={'skala': SK.LABEL})
           .robot_description_semantic(file_path='config/lengan3dof.srdf')
           .robot_description_kinematics(file_path='config/kinematics.yaml')
-          .joint_limits(file_path='config/joint_limits.yaml')
+          .joint_limits(file_path='config/' + SK.berkas_batas_moveit())   # sesuai LENGAN_SKALA
           .trajectory_execution(file_path='config/moveit_controllers.yaml',
                                 moveit_manage_controllers=False)
           .planning_pipelines(pipelines=['ompl', 'pilz_totg', 'pilz_ruckig'],

@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from lengan_kinematika import skala as SK
+
 from lengan_kinematika import trajektori as T
 
 from . import metrik as M
@@ -110,7 +112,7 @@ class Perekam:
 # ------------------------------------------------------------------ satu run
 def gain_bawaan() -> dict:
     from ament_index_python.packages import get_package_share_directory
-    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / 'kontroler.yaml'
+    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / SK.berkas_kontroler()
     p = yaml.safe_load(f.read_text())[NAMA_KONTROLER]['ros__parameters']
     return {k: p[k] for k in ('kp', 'ki', 'kd', 'kompensasi_gravitasi', 'penentu_gain')}
 
@@ -339,7 +341,7 @@ def main(argv=None):
     ap.add_argument('--ulang', type=int, default=3)
     ap.add_argument('--gain', help='YAML berisi kp/ki/kd (menimpa config/kontroler.yaml)')
     ap.add_argument('--label', default='pid')
-    ap.add_argument('--keluaran', default=str(Path.home() / 'ros2_ws' / 'hasil' / 'tahap4'))
+    ap.add_argument('--keluaran', default=str(SK.akar_hasil() / 'tahap4'))
     ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 85)))
     ap.add_argument('--gui', action='store_true')
     ap.add_argument('--beban', type=float, default=0.0,

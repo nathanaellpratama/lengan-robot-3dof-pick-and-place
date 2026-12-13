@@ -1,16 +1,9 @@
 <?xml version="1.0"?>
 <robot name="lengan3dof" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Ukuran (m) dan massa (kg): ubah di sini -->
-  <xacro:property name="L1" value="0.10"/>
-  <xacro:property name="L2" value="0.20"/>
-  <xacro:property name="L3" value="0.15"/>
-  <xacro:property name="m1" value="0.50"/>
-  <xacro:property name="m2" value="0.30"/>
-  <xacro:property name="m3" value="0.20"/>
-  <xacro:property name="r1" value="0.030"/>
-  <xacro:property name="r2" value="0.020"/>
-  <xacro:property name="r3" value="0.015"/>
+  <!-- Ukuran (m), massa (kg), redaman, dan batas sendi: dari config/skala.yaml pada skala
+       $(arg skala) (bawaan 1.0 = tahap 1-6). Ubah nilai di YAML, bukan di sini. -->
+  <xacro:include filename="$(find lengan_description)/urdf/skala.xacro"/>
 
   <material name="abu"><color rgba="0.3 0.3 0.3 1"/></material>
   <material name="biru"><color rgba="0.1 0.4 0.8 1"/></material>
@@ -58,23 +51,23 @@
   <!-- Alas tipis, menempel ke world -->
   <link name="base_link">
     <visual>
-      <origin xyz="0 0 0.005"/>
-      <geometry><cylinder radius="0.06" length="0.01"/></geometry>
+      <origin xyz="0 0 ${t_alas/2}"/>
+      <geometry><cylinder radius="${r_alas}" length="${t_alas}"/></geometry>
       <material name="abu"/>
     </visual>
     <collision>
-      <origin xyz="0 0 0.005"/>
-      <geometry><cylinder radius="0.06" length="0.01"/></geometry>
+      <origin xyz="0 0 ${t_alas/2}"/>
+      <geometry><cylinder radius="${r_alas}" length="${t_alas}"/></geometry>
     </collision>
     <!-- Massa alas tidak berpengaruh (menempel ke world), diberi agar Gazebo tidak memakai nilai default -->
     <inertial>
-      <origin xyz="0 0 0.005"/>
-      <mass value="0.5"/>
-      <inertia ixx="4.54e-4" ixy="0" ixz="0" iyy="4.54e-4" iyz="0" izz="9.0e-4"/>
+      <origin xyz="0 0 ${t_alas/2}"/>
+      <mass value="${m_alas}"/>
+      <inertia ixx="${i_alas[0]}" ixy="0" ixz="0" iyy="${i_alas[1]}" iyz="0" izz="${i_alas[2]}"/>
     </inertial>
   </link>
 
-  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z" col_mulai="0.011"/>
+  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z" col_mulai="${col_mulai1}"/>
   <xacro:link_silinder name="link2" length="${L2}" radius="${r2}" mass="${m2}" material="oranye" arah="x"/>
   <xacro:link_silinder name="link3" length="${L3}" radius="${r3}" mass="${m3}" material="hijau" arah="x"/>
 
@@ -84,8 +77,8 @@
     <child link="link1"/>
     <origin xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit lower="${-pi}" upper="${pi}" effort="5.0" velocity="3.0"/>
-    <dynamics damping="0.05"/>
+    <limit lower="${-pi}" upper="${pi}" effort="${effort_maks}" velocity="${kecepatan_maks}"/>
+    <dynamics damping="${redaman}"/>
   </joint>
 
   <!-- q2: bahu, positif = naik -->
@@ -94,8 +87,8 @@
     <child link="link2"/>
     <origin xyz="0 0 ${L1}"/>
     <axis xyz="0 -1 0"/>
-    <limit lower="-0.5" upper="2.6" effort="5.0" velocity="3.0"/>
-    <dynamics damping="0.05"/>
+    <limit lower="-0.5" upper="2.6" effort="${effort_maks}" velocity="${kecepatan_maks}"/>
+    <dynamics damping="${redaman}"/>
   </joint>
 
   <!-- q3: siku, positif = naik -->
@@ -104,8 +97,8 @@
     <child link="link3"/>
     <origin xyz="${L2} 0 0"/>
     <axis xyz="0 -1 0"/>
-    <limit lower="-2.6" upper="2.6" effort="5.0" velocity="3.0"/>
-    <dynamics damping="0.05"/>
+    <limit lower="-2.6" upper="2.6" effort="${effort_maks}" velocity="${kecepatan_maks}"/>
+    <dynamics damping="${redaman}"/>
   </joint>
 
   <!-- Titik ujung lengan -->
