@@ -1,0 +1,32 @@
+# Batas sendi MoveIt pada skala 4 (S3, cabang skala4). Lihat joint_limits.yaml (skala 1).
+#
+# Kecepatan 0.5 rad/s = V_MAKS skenario skala 4 (1.0 x s^-0.5, Froude); batas fisik URDF 1.4 rad/s.
+# Percepatan: aturan R4 (eta = 0.4) TIDAK LAYAK pada skala 4 (G2 maks atas 5836 pose aman dengan
+#   12.8 kg = 389.3 N m > 0.4 x 780 = 312 N m; hasil/skala4/batas_skala.json). Keputusan otomatis K5
+#   (docs/keputusan_otomatis.md): nilai beku skala 1 diskalakan Froude, a x s^-1, jerk x s^-1.5:
+#   a = (42.7, 6.6, 6.6)/4, jerk = (427, 66, 66)/8. Jangan diubah untuk memperbaiki hasil.
+default_velocity_scaling_factor: 1.0
+default_acceleration_scaling_factor: 1.0
+
+joint_limits:
+  joint1:
+    has_velocity_limits: true
+    max_velocity: 0.5
+    has_acceleration_limits: true
+    max_acceleration: 10.675
+    has_jerk_limits: true
+    max_jerk: 53.375
+  joint2:
+    has_velocity_limits: true
+    max_velocity: 0.5
+    has_acceleration_limits: true
+    max_acceleration: 1.65
+    has_jerk_limits: true
+    max_jerk: 8.25
+  joint3:
+    has_velocity_limits: true
+    max_velocity: 0.5
+    has_acceleration_limits: true
+    max_acceleration: 1.65
+    has_jerk_limits: true
+    max_jerk: 8.25
