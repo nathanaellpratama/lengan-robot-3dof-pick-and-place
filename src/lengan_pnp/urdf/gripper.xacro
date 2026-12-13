@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<!-- Gripper statis tahap 7: telapak + dua jari tetap (tanpa gerak jari), dipasang kaku di tool0
+     dengan sudut pasang tetap (config/gripper.yaml). Semua link fixed -> di SDF digabung ke link3
+     (massa 0.02 kg ikut menambah inersia link3). tool0, FK, dan IK tidak berubah.
+     Objek dipegang oleh detachable joint (7B), bukan oleh jari. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="gripper_statis">
+    <xacro:property name="cfg" value="${xacro.load_yaml('$(find lengan_pnp)/config/gripper.yaml')}"/>
+    <xacro:property name="tp" value="${cfg['telapak']}"/>
+    <xacro:property name="jr" value="${cfg['jari']}"/>
+    <!-- ukuran x fp (skala panjang), massa x fm (skala massa), dari skala.xacro -->
+    <xacro:property name="y_jari" value="${fp*(jr['jarak_dalam']/2 + jr['tebal']/2)}"/>
+    <xacro:property name="z_jari" value="${fp*(-tp['tebal'] - jr['panjang']/2)}"/>
+
+    <material name="abu_tua"><color rgba="0.15 0.15 0.15 1"/></material>
+
+    <!-- kotak padat: visual + collision + inersia kotak -->
+    <xacro:macro name="kotak" params="nama x y z sx sy sz m">
+      <link name="${nama}">
+        <visual>
+          <origin xyz="${x} ${y} ${z}"/>
+          <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+          <material name="abu_tua"/>
+        </visual>
+        <collision>
+          <origin xyz="${x} ${y} ${z}"/>
+          <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+        </collision>
+        <inertial>
+          <origin xyz="${x} ${y} ${z}"/>
+          <mass value="${m}"/>
+          <inertia ixx="${m*(sy**2 + sz**2)/12}" ixy="0" ixz="0"
+                   iyy="${m*(sx**2 + sz**2)/12}" iyz="0" izz="${m*(sx**2 + sy**2)/12}"/>
+        </inertial>
+      </link>
+      <joint name="${nama}_joint" type="fixed">
+        <parent link="gripper"/>
+        <child link="${nama}"/>
+      </joint>
+    </xacro:macro>
+
+    <!-- frame gripper G: tool0 diputar sudut_pasang di sumbu y -->
+    <link name="gripper"/>
+    <joint name="gripper_joint" type="fixed">
+      <parent link="tool0"/>
+      <child link="gripper"/>
+      <origin xyz="0 0 0" rpy="0 ${cfg['sudut_pasang']} 0"/>
+    </joint>
+
+    <xacro:kotak nama="gripper_telapak" x="0" y="0" z="${-fp*tp['tebal']/2}"
+                 sx="${fp*tp['sx']}" sy="${fp*tp['sy']}" sz="${fp*tp['tebal']}" m="${fm*tp['massa']}"/>
+    <xacro:kotak nama="gripper_jari_kiri" x="0" y="${y_jari}" z="${z_jari}"
+                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}"/>
+    <xacro:kotak nama="gripper_jari_kanan" x="0" y="${-y_jari}" z="${z_jari}"
+                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}"/>
+
+    <xacro:macro name="warna_gripper" params="link">
+      <gazebo reference="${link}">
+        <visual>
+          <material>
+            <ambient>0.15 0.15 0.15 1</ambient>
+            <diffuse>0.15 0.15 0.15 1</diffuse>
+          </material>
+        </visual>
+      </gazebo>
+    </xacro:macro>
+    <xacro:warna_gripper link="gripper_telapak"/>
+    <xacro:warna_gripper link="gripper_jari_kiri"/>
+    <xacro:warna_gripper link="gripper_jari_kanan"/>
+  </xacro:macro>
+</robot>

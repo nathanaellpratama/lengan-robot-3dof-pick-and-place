@@ -1,0 +1,128 @@
+"""Tata letak tahap 7: kubus, meja kerja (visual saja), zona ambil/letak. Tanpa ROS.
+
+Titik ambil/letak = titik pick and place tahap 4-6 (lengan_eksperimen.skenario OBJEK, TUJUAN):
+pusat kubus di (x, y) titik itu, alas kubus di lantai (z = 0), yaw = atan2(y, x) sehingga sisi
+kubus sejajar arah radial (jari gripper berada di sisi tangensial).
+Meja dan zona hanya visual: fisika tetap memakai lantai tahap 3 (z = 0).
+"""
+from __future__ import annotations
+
+import math
+
+from lengan_eksperimen import skenario as S
+from lengan_kinematika import skala as SK
+
+_p = SK.panjang                        # ukuran di bawah = skala 1, dikali s
+SISI_KUBUS = SK.nilai('sisi_kubus')    # m (skala 1: 0.03)
+NAMA_KUBUS = 'kubus'
+TOPIK_POSE_KUBUS = f'/model/{NAMA_KUBUS}/pose'
+
+# meja kerja (visual): permukaan atas 0.5 mm di atas lantai agar tidak berkedip dengan lantai
+MEJA_PUSAT = (_p(0.15), 0.0)
+MEJA_UKURAN = (_p(0.60), _p(0.80), _p(0.02))   # m
+MEJA_ATAS = _p(0.0005)
+ZONA_SISI = _p(0.05)                   # m, kotak penanda zona
+ZONA_TEBAL = _p(0.0004)
+LAJU_POSE = 1000                       # Hz, pose objek (rancangan tahap 7: 1 kHz)
+# kamera GUI awal (skala 1): dari (0.62, -0.52, 0.40) ke (0.12, 0, 0.07), dikali s
+KAMERA_DARI = (0.62, -0.52, 0.40)
+KAMERA_KE = (0.12, 0.0, 0.07)
+WARNA_MEJA = (0.55, 0.42, 0.28)
+WARNA_AMBIL = (0.20, 0.70, 0.30)       # hijau
+WARNA_LETAK = (0.15, 0.40, 0.85)       # biru
+WARNA_KUBUS = (0.80, 0.10, 0.10)       # merah
+
+
+def yaw_titik(p) -> float:
+    return math.atan2(p[1], p[0])
+
+
+def pose_kubus_awal(objek=S.OBJEK):
+    """(x, y, z_pusat, yaw) kubus di zona ambil, alas di lantai."""
+    return (objek[0], objek[1], SISI_KUBUS / 2, yaw_titik(objek))
+
+
+def _warna(rgb):
+    s = f'{rgb[0]} {rgb[1]} {rgb[2]} 1'
+    return f'<material><ambient>{s}</ambient><diffuse>{s}</diffuse></material>'
+
+
+def sdf_kubus(massa: float, nama: str = NAMA_KUBUS) -> str:
+    """Kubus padat dinamis (collision kotak, gesekan bawaan) + PosePublisher pose model."""
+    if massa <= 0:
+        raise ValueError('massa kubus harus > 0 (kasus 0 kg = tanpa objek)')
+    a, i = SISI_KUBUS, massa * SISI_KUBUS**2 / 6
+    return f"""<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="{nama}">
+    <link name="badan">
+      <inertial>
+        <mass>{massa}</mass>
+        <inertia><ixx>{i}</ixx><iyy>{i}</iyy><izz>{i}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="collision"><geometry><box><size>{a} {a} {a}</size></box></geometry></collision>
+      <visual name="visual"><geometry><box><size>{a} {a} {a}</size></box></geometry>{_warna(WARNA_KUBUS)}</visual>
+    </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <update_frequency>{LAJU_POSE}</update_frequency>
+    </plugin>
+  </model>
+</sdf>"""
+
+
+def _kotak_visual(nama, x, y, z, sx, sy, sz, yaw, rgb) -> str:
+    return (f'<visual name="{nama}"><pose>{x} {y} {z} 0 0 {yaw}</pose>'
+            f'<geometry><box><size>{sx} {sy} {sz}</size></box></geometry>{_warna(rgb)}</visual>')
+
+
+def sdf_meja(objek=S.OBJEK, tujuan=S.TUJUAN) -> str:
+    """Meja kerja + zona ambil (hijau) dan letak (biru). Statis, TANPA collision."""
+    mx, my = MEJA_PUSAT
+    sx, sy, sz = MEJA_UKURAN
+    v = [_kotak_visual('meja', mx, my, MEJA_ATAS - sz / 2, sx, sy, sz, 0, WARNA_MEJA)]
+    for nama, p, rgb in (('zona_ambil', objek, WARNA_AMBIL), ('zona_letak', tujuan, WARNA_LETAK)):
+        v.append(_kotak_visual(nama, p[0], p[1], MEJA_ATAS + ZONA_TEBAL / 2, ZONA_SISI, ZONA_SISI,
+                               ZONA_TEBAL, yaw_titik(p), rgb))
+    return f"""<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="meja">
+    <static>true</static>
+    <link name="link">
+      {''.join(v)}
+    </link>
+  </model>
+</sdf>"""
+
+
+def pose_kamera(dari=KAMERA_DARI, ke=KAMERA_KE) -> str:
+    """'x y z roll pitch yaw' kamera GUI yang menghadap titik `ke` (keduanya skala 1, dikali s)."""
+    c, t = [_p(x) for x in dari], [_p(x) for x in ke]
+    d = [b - a for a, b in zip(c, t)]
+    yaw = math.atan2(d[1], d[0])
+    pitch = math.atan2(-d[2], math.hypot(d[0], d[1]))
+    return f'{c[0]:.4f} {c[1]:.4f} {c[2]:.4f} 0 {pitch:.4f} {yaw:.4f}'
+
+
+def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '') -> str:
+    """World tahap 7 = world tahap 3 (fisika, cahaya, lantai identik) + blok <gui> (gui.config
+    bawaan Gazebo dengan camera_pose diganti) + <scene> dengan bayangan + lampu pengisi.
+    `sensor_kamera`: SDF tambahan (sistem Sensors + model kamera) hanya untuk mode foto."""
+    import re
+    plugins = gui_config[gui_config.index('<!-- GUI plugins -->'):]
+    plugins, n = re.subn(r'<camera_pose>.*?</camera_pose>', f'<camera_pose>{kamera}</camera_pose>', plugins)
+    assert n == 1
+    blok = (f'\n    <gui fullscreen="0">\n{plugins}\n    </gui>\n'
+            '    <scene><ambient>0.45 0.45 0.45 1</ambient><background>0.75 0.8 0.85 1</background>'
+            '<shadows>true</shadows><grid>false</grid></scene>\n'
+            f'    <light type="point" name="lampu_pengisi"><cast_shadows>false</cast_shadows>'
+            f'<pose>{_p(-0.6)} {_p(0.8)} {_p(1.5)} 0 0 0</pose><diffuse>0.35 0.35 0.35 1</diffuse>'
+            f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
+            '<linear>0.02</linear><quadratic>0.0</quadratic></attenuation></light>\n' + sensor_kamera)
+    assert '<world name="lengan">' in dasar
+    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok, 1)

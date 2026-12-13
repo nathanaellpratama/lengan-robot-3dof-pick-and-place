@@ -1,0 +1,24 @@
+# Gripper statis tahap 7 (telapak + dua jari tetap), satu sumber untuk Xacro dan Python.
+# Frame G dipasang di tool0 dan diputar sudut_pasang di sumbu y tool0 (sumbu pitch). Akibatnya
+# kemiringan gripper terhadap tegak = sudut_pasang - (q2 + q3). tool0, FK, dan IK TIDAK berubah.
+# sudut_pasang = rata-rata (q2 + q3) ik_aman siku atas di titik ambil (0.22, 0.12, 0.04) dan
+# letak (0.18, -0.18, 0.04): -64.22 deg dan -62.82 deg -> sisa kemiringan -/+0.7045 deg.
+# Dicek oleh test/test_gripper.py. Lihat docs/penjelasan.md, Tahap 7 (7A).
+sudut_pasang: -1.1086457304826864     # rad (-63.5207 deg)
+
+# Ukuran dan massa di bawah ini = SKALA 1; Xacro dan gripper.py mengalikan ukuran x s dan massa x s^3
+# (lengan_description/config/skala.yaml). Sudut pasang tidak berskala.
+# Ukuran dalam frame G (x radial keluar, y tangensial, z ke atas saat gripper tegak), meter.
+# Telapak: z dari 0 (tool0) sampai -tebal. Celah ke permukaan atas kubus = 0.010 - tebal.
+telapak:
+  sx: 0.030          # menutupi tutup link3 yang menjorok 13.5 mm ke arah pangkal
+  sy: 0.044          # = jarak_dalam + 2 x tebal jari
+  tebal: 0.008
+  massa: 0.0156
+# Dua jari tetap di sisi tangensial kubus (y = +/-), di bawah telapak.
+jari:
+  sx: 0.015
+  tebal: 0.005
+  panjang: 0.020
+  jarak_dalam: 0.034 # sisi kubus 0.030 + celah 2 mm per sisi
+  massa: 0.0022      # tiap jari; total gripper 0.0200 kg

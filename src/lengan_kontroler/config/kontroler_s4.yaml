@@ -33,7 +33,7 @@ kontroler_sendi:
     fuzzy:
       tabel: ""
       E0: [0.000302, 0.000634, 0.00193]
-      c: 1.0
+      c: 4.0
       omega: 30.0
       faktor_kp: [1.0, 1.5]
       faktor_kd: [1.0, 2.0]

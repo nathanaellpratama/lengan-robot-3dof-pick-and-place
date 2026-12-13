@@ -209,11 +209,11 @@ def jalankan_semua(akar: Path, domain: int, berhenti: bool = True):
                   f'(t = {np.round(sg[nama][1], 3)} s)', flush=True)
         if sk == 'setel_pnp' and sg['pelacakan'][0].max() > BATAS_SUMBANGAN:
             if not berhenti:
-                print(f'        c={c:g} GUGUR (sumbangan gain pelacakan > 1 mN·m), run lain tetap '
+                print(f'        c={c:g} GUGUR (sumbangan gain pelacakan > {1e3 * BATAS_SUMBANGAN:g} mN·m), run lain tetap '
                       'dijalankan untuk kelengkapan tabel', flush=True)
                 continue
             print(f'BERHENTI: sumbangan perubahan gain di jendela pelacakan setel_pnp (c={c:g}, beban '
-                  f'{b:g} kg) {1e3 * sg["pelacakan"][0].max():.3f} mN·m > 1 mN·m. Sesuai keputusan '
+                  f'{b:g} kg) {1e3 * sg["pelacakan"][0].max():.3f} mN·m > {1e3 * BATAS_SUMBANGAN:g} mN·m. Sesuai keputusan '
                   'pengguna, tanya dulu sebelum melanjutkan (pembatas laju tidak ditambahkan '
                   'otomatis).', flush=True)
             return 3
@@ -277,7 +277,7 @@ def markdown(pid, baris, terpilih) -> str:
     for jendela in ('pelacakan', 'awal'):
         for sk in S.SKENARIO_PENYETELAN:
             for b in S.BEBAN_PENYETELAN:
-                ket = 'syarat ≤ 1' if (sk == 'setel_pnp' and jendela == 'pelacakan') else 'dilaporkan'
+                ket = f'syarat ≤ {1e3 * BATAS_SUMBANGAN:g}' if (sk == 'setel_pnp' and jendela == 'pelacakan') else 'dilaporkan'
                 L.append(f'| sumbangan gain maks {jendela} (mN·m, j1/j2/j3) | {b:g} | {sk} ({ket}) | 0 | '
                          + ' | '.join('/'.join(f'{1e3 * v:.2f}' for v in baris[c]['sumbangan'][(sk, b)][jendela][0])
                                       for c in cs) + ' |')

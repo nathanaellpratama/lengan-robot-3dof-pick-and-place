@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>lengan_pnp</name>
+  <version>0.1.0</version>
+  <description>Tahap 7: gripper statis (Xacro gripper:=false|true), meja kerja, kubus, launch Gazebo pick and place, dan uji 7A</description>
+  <maintainer email="user@example.com">pengembang</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>lengan_description</exec_depend>
+  <exec_depend>lengan_gazebo</exec_depend>
+  <exec_depend>lengan_kontroler</exec_depend>
+  <exec_depend>lengan_kinematika</exec_depend>
+  <exec_depend>lengan_eksperimen</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

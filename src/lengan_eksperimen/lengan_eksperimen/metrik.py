@@ -87,7 +87,7 @@ def metrik_henti(t, q, p, h):
     return hasil
 
 
-def hitung(data, rencana, tau_maks=5.0):
+def hitung(data, rencana, tau_maks=SK.EFFORT_MAKS):
     """Semua metrik satu run."""
     t = kolom(data, 't')
     q, qr, tau = kolom(data, 'q'), kolom(data, 'qr'), kolom(data, 'tau')
