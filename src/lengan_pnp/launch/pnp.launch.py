@@ -7,8 +7,9 @@
 Argumen:
     gripper:=true|false      gripper statis (Xacro lengan_pnp.urdf.xacro); false = model tahap 3-6
     objek:=true|false        kubus 3 cm di zona ambil (model biasa, belum bisa dicengkeram: 7B)
-    massa_objek:=<kg>        massa kubus (> 0)
+    massa_objek:=<kg>        massa kubus (> 0; bawaan 0.1 kg x s^3)
     meja:=true|false         meja kerja + zona (visual saja)
+    tambahan:=<berkas>       potongan SDF (objek + plugin G2 terjadwal), dipakai lengan_pnp.misi
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
     gui, rviz, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
@@ -28,7 +29,7 @@ from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, Opa
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PythonExpression
+from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -80,13 +81,14 @@ def sensor_kamera(folder: str) -> str:
             f'<always_on>1</always_on><update_rate>2</update_rate></sensor></link></model>')
 
 
-def tulis_world(foto: str) -> str:
+def tulis_world(foto: str, tambahan: str = '') -> str:
     """World tahap 7 ditulis saat launch (pose kamera bergantung skala). Fisika = lengan.sdf tahap 3."""
     dasar = open(os.path.join(get_package_share_directory('lengan_gazebo'), 'worlds', 'lengan.sdf')).read()
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
-    teks = TL.sdf_world(dasar, gui, TL.pose_kamera(), sensor_kamera(foto) if foto else '')
+    ekstra = (sensor_kamera(foto) if foto else '') + (open(tambahan).read() if tambahan else '')
+    teks = TL.sdf_world(dasar, gui, TL.pose_kamera(), ekstra)
     f = os.path.join(tempfile.mkdtemp(prefix='lengan_pnp_'), 'lengan_pnp.sdf')
     open(f, 'w').write(teks)
     return f
@@ -94,7 +96,7 @@ def tulis_world(foto: str) -> str:
 
 def buat_gazebo(context):
     foto = LaunchConfiguration('foto').perform(context)
-    world = tulis_world(foto)
+    world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context))
     gui = LaunchConfiguration('gui').perform(context) == 'true'
     gz_args = ('' if gui else '-s ') + ('--headless-rendering ' if foto and not gui else '') + '-v 2 ' + world
     return [IncludeLaunchDescription(
@@ -142,7 +144,7 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='false'),
         DeclareLaunchArgument('gripper', default_value='true'),
         DeclareLaunchArgument('objek', default_value='true'),
-        DeclareLaunchArgument('massa_objek', default_value='0.1'),
+        DeclareLaunchArgument('massa_objek', default_value=str(SK.massa(0.1))),
         DeclareLaunchArgument('meja', default_value='true'),
         DeclareLaunchArgument('q1_awal', default_value='0.0'),
         DeclareLaunchArgument('q2_awal', default_value='0.5'),
@@ -150,6 +152,8 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('foto', default_value='', description='folder PNG kamera virtual'),
+        DeclareLaunchArgument('tambahan', default_value='',
+                              description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
         rviz, penanda, gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
         RegisterEventHandler(OnProcessExit(target_action=spawn,
                                            on_exit=[OpaqueFunction(function=buat_spawner)])),

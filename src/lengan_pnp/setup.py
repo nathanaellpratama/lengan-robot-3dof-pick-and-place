@@ -26,5 +26,6 @@ setup(
         'penanda_rviz = lengan_pnp.penanda_rviz:main',
         'uji_7a = lengan_pnp.uji_7a:main',
         'regresi_7a = lengan_pnp.regresi_7a:main',
+        'uji_7b = lengan_pnp.uji_7b:main',
     ]},
 )

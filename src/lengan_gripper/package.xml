@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>lengan_gripper</name>
+  <version>0.1.0</version>
+  <description>Tahap 7 (G2): plugin sistem world Gazebo untuk gripper detachable joint terjadwal (lekat bersyarat, lepas) dan penggerak objek konveyor terjadwal; deterministik per langkah simulasi</description>
+  <maintainer email="user@example.com">pengembang</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>gz_sim_vendor</depend>
+  <depend>gz_plugin_vendor</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
