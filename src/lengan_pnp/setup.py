@@ -27,5 +27,7 @@ setup(
         'uji_7a = lengan_pnp.uji_7a:main',
         'regresi_7a = lengan_pnp.regresi_7a:main',
         'uji_7b = lengan_pnp.uji_7b:main',
+        'tahap7 = lengan_pnp.tahap7:main',
+        'konveyor = lengan_pnp.konveyor:main',
     ]},
 )

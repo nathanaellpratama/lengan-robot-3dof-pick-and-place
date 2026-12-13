@@ -73,6 +73,7 @@ class Dunia:
     objek: list[Objek] = field(default_factory=list)
     kejadian: list[Kejadian] = field(default_factory=list)
     visual: str = ''                     # model visual tambahan (meja, zona, konveyor)
+    pose_setiap: int = 1                 # langkah per baris berkas pose
 
 
 def _isi_model(sdf: str) -> str:
@@ -105,7 +106,7 @@ def sdf_g2(d: Dunia, folder: Path, nama_run: str) -> str:
               f'<sendi>{SENDI}</sendi><tinggi_cengkeram>{TINGGI_CENGKERAM!r}</tinggi_cengkeram>'
               f'<tol_jarak>{TOL_JARAK!r}</tol_jarak><tol_qd>{TOL_QD!r}</tol_qd>'
               f'<tol_geser>{TOL_GESER!r}</tol_geser><tol_miring>{TOL_MIRING!r}</tol_miring>'
-              f'<pose_setiap>1</pose_setiap>'
+              f'<pose_setiap>{d.pose_setiap}</pose_setiap>'
               f'<berkas_kejadian>{folder / (nama_run + "_kejadian.csv")}</berkas_kejadian>'
               f'<berkas_pose>{folder / (nama_run + "_pose.csv")}</berkas_pose>'
               + ''.join(f'<objek><nama>{o.nama}</nama></objek>' for o in d.objek)
