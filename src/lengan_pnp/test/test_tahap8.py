@@ -2,6 +2,7 @@
 import math
 
 import numpy as np
+import pytest
 
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import trajektori as T
@@ -51,6 +52,7 @@ def test_pose_e3_sama_relatif_gripper():
     assert pose[2] > 2 * MI.A                       # jauh di atas lantai
 
 
+@pytest.mark.skipif(not T8.T7.f_pasangan('evaluasi').exists(), reason='pasangan evaluasi hanya ada di skala 4')
 def test_daftar_run():
     t = T8.daftar()
     assert len(t) == 177 and len({x.id for x in t}) == 177

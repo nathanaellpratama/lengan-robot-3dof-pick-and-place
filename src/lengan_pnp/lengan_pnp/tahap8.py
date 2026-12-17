@@ -35,7 +35,6 @@ from lengan_eksperimen import jalankan as J
 from lengan_eksperimen import metrik as M
 from lengan_eksperimen import skenario as S
 from lengan_eksperimen.evaluasi import BENIH_DERAU
-from lengan_kinematika import kinematika as K
 from lengan_kinematika import skala as SK
 from lengan_kinematika import trajektori as T
 from lengan_pnp import gripper as GR
