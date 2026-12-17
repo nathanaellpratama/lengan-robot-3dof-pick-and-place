@@ -20,12 +20,13 @@ import math
 import numpy as np
 
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 
 GRAV = 9.81
-MASSA = (0.50, 0.30, 0.20)          # kg, link1..link3
-B_SENDI = 0.05                       # N·m·s/rad, sama untuk ketiga sendi
-TORSI_MAKS = 5.0                     # N·m, <limit effort>
-SISI_BEBAN = 0.03                    # m, sisi kubus beban di ujung lengan
+MASSA = (SK.nilai('m1'), SK.nilai('m2'), SK.nilai('m3'))   # kg, link1..link3 (skala 1: 0.5/0.3/0.2)
+B_SENDI = SK.nilai('redaman')        # N·m·s/rad, sama untuk ketiga sendi (skala 1: 0.05)
+TORSI_MAKS = SK.EFFORT_MAKS          # N·m, <limit effort> (skala 1: 5)
+SISI_BEBAN = SK.nilai('sisi_kubus')  # m, sisi kubus beban di ujung lengan (skala 1: 0.03)
 
 
 def _inersia_silinder(m, r, L, arah):

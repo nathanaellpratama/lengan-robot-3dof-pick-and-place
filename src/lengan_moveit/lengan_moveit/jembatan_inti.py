@@ -6,6 +6,7 @@ Alur satu goal (rancangan tahap 6, docs/penjelasan.md):
      diganti PERSIS dengan referensi itu supaya referensi tidak melompat
   3. validasi SETIAP 1 ms (interpolasi identik C++): batas sendi, lantai/kolom (validasi.validasi),
      |qd| <= 3 rad/s, torsi model <= 5 N·m dengan beban 0.2 kg
+  3b. (opsional, tahap 7D) link2/link3 berjarak >= 2 mm x s dari rintangan kotak (konveyor)
   2b. pose AKHIR harus bahu depan / siku atas (cabang.jaga_cabang; tambahan setelah langkah B:
      ik_aman dengan q_ref bisa memberi cabang lain di dekat sumbu)
   4. selesai ditentukan dari /joint_states (R2): waktu >= durasi dan |q - q_akhir| <= TOL_SELESAI
@@ -18,19 +19,21 @@ import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 
 from lengan_kinematika import dinamika as D
+from lengan_kinematika import skala as SK
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 
 from . import cabang as C
+from . import rintangan as RT
 
 SENDI = ('joint1', 'joint2', 'joint3')
 TOL_AWAL = 0.01            # rad, titik pertama vs referensi yang sedang ditahan
 TOL_SELESAI = 2e-3         # rad, |q - q_akhir| per sendi (<= 0.7 mm di ujung pada 0.35 m)
 JENDELA_SELESAI = 0.1      # s, lama berturut-turut dalam toleransi
 TAMBAHAN_TIMEOUT = 2.0     # s, batas waktu = durasi + ini
-BEBAN_VALIDASI = 0.2       # kg, beban terberat evaluasi (torsi model dicek dengan beban ini)
-V_MAKS_FISIK = 3.0         # rad/s, batas URDF
+BEBAN_VALIDASI = SK.massa(0.2)       # kg, beban terberat evaluasi (torsi model dicek dengan beban ini)
+V_MAKS_FISIK = SK.KECEPATAN_MAKS         # rad/s, batas URDF
 # Pose aman (margin 5 mm) yang jalur lurus sendinya dari HOME menembus lantai (link3, -10 mm):
 # contoh uji bahwa validasi memeriksa SELURUH lintasan, bukan hanya kedua ujung
 KASUS_LANTAI_DARI_HOME = (0.0, 0.05, -2.55)
@@ -76,7 +79,7 @@ def ganti_titik_awal(traj: T.Trajektori, q_ref, tol: float = TOL_AWAL) -> float:
     return selisih
 
 
-def _periksa_potongan(traj, t, beban):
+def _periksa_potongan(traj, t, beban, rintangan=()):
     """Isi loop trajektori.validasi_lintasan untuk sebagian waktu t (fungsi dasar yang sama)."""
     q, qd, qdd = traj.sampel(t)
     pel, z_min, celah, tau_m = [], np.inf, np.inf, np.zeros(3)
@@ -88,6 +91,10 @@ def _periksa_potongan(traj, t, beban):
         celah = min(celah, h.celah_kolom)
         if not h.aman:
             pel.append(f't={t[i]:.3f}: {h}')
+        if rintangan:                         # tahap 7D: kotak statis (konveyor)
+            c = RT.celah(q[i], rintangan)
+            if c < RT.CELAH_MIN:
+                pel.append(f't={t[i]:.3f}: link ke rintangan {1e3 * c:.1f} mm < {1e3 * RT.CELAH_MIN:.1f} mm')
         tau = D.matriks_inersia(q[i], beban) @ qdd[i] + D.coriolis(q[i], qd[i], beban) \
             + D.B_SENDI * qd[i] + D.gravitasi(q[i], beban)
         tau_m = np.maximum(tau_m, np.abs(tau))
@@ -96,7 +103,7 @@ def _periksa_potongan(traj, t, beban):
 
 def validasi_paralel(traj: T.Trajektori, beban: float = BEBAN_VALIDASI,
                      v_maks: float = V_MAKS_FISIK, pool: ProcessPoolExecutor | None = None,
-                     n_potong: int = 1) -> T.HasilLintasan:
+                     n_potong: int = 1, rintangan=()) -> T.HasilLintasan:
     """Hasil SAMA PERSIS dengan trajektori.validasi_lintasan(traj, dt=1 ms, margin=0, v_maks, beban)
     (dicek test_jembatan), tetapi waktu dibagi ke beberapa proses: validasi Python ~1.4 ms per
     titik terlalu lambat untuk dijalankan berurutan sebelum eksekusi."""
@@ -104,10 +111,10 @@ def validasi_paralel(traj: T.Trajektori, beban: float = BEBAN_VALIDASI,
     t = np.arange(0.0, traj.durasi + 0.5 * dt, dt)
     potong = [x for x in np.array_split(t, max(1, min(n_potong, len(t)))) if len(x)]
     if pool is None:
-        bagian = [_periksa_potongan(traj, x, beban) for x in potong]
+        bagian = [_periksa_potongan(traj, x, beban, rintangan) for x in potong]
     else:
         bagian = list(pool.map(_periksa_potongan, [traj] * len(potong), potong,
-                               [beban] * len(potong)))
+                               [beban] * len(potong), [rintangan] * len(potong)))
     pel = [x for b in bagian for x in b[0]]
     z_min = min(b[1] for b in bagian)
     celah = min(b[2] for b in bagian)
@@ -121,16 +128,16 @@ def validasi_paralel(traj: T.Trajektori, beban: float = BEBAN_VALIDASI,
 
 
 def periksa_lintasan(traj: T.Trajektori, beban: float = BEBAN_VALIDASI, pool=None,
-                     n_potong: int = 1) -> T.HasilLintasan:
+                     n_potong: int = 1, rintangan=()) -> T.HasilLintasan:
     """Validasi setiap 1 ms; raise GoalDitolak bila ada titik yang gagal."""
-    h = validasi_paralel(traj, beban, V_MAKS_FISIK, pool, n_potong)
+    h = validasi_paralel(traj, beban, V_MAKS_FISIK, pool, n_potong, rintangan)
     if not h.aman:
         raise GoalDitolak(f'lintasan ditolak validasi: {h}')
     return h
 
 
 def siapkan(nama_sendi, titik, q_ref, beban: float = BEBAN_VALIDASI, tol_awal: float = TOL_AWAL,
-            pool=None, n_potong: int = 1):
+            pool=None, n_potong: int = 1, rintangan=()):
     """Langkah 1-3. Kembalikan (trajektori siap kirim, selisih titik awal, hasil validasi)."""
     traj = dari_titik(nama_sendi, titik)
     try:
@@ -138,7 +145,7 @@ def siapkan(nama_sendi, titik, q_ref, beban: float = BEBAN_VALIDASI, tol_awal: f
     except C.CabangDitolak as e:
         raise GoalDitolak(str(e)) from None
     selisih = ganti_titik_awal(traj, q_ref, tol_awal)
-    h = periksa_lintasan(traj, beban, pool, n_potong)
+    h = periksa_lintasan(traj, beban, pool, n_potong, rintangan)
     return traj, selisih, h
 
 

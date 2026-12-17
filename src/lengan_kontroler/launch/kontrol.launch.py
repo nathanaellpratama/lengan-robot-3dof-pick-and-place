@@ -15,11 +15,14 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
+from lengan_kinematika import skala as SK
+
 
 def generate_launch_description():
-    yaml = os.path.join(get_package_share_directory('lengan_kontroler'), 'config', 'kontroler.yaml')
+    # berkas parameter kontroler sesuai skala (LENGAN_SKALA): kontroler.yaml atau kontroler_s<s>.yaml
+    yaml = os.path.join(get_package_share_directory('lengan_kontroler'), 'config', SK.berkas_kontroler())
     gazebo = os.path.join(get_package_share_directory('lengan_gazebo'), 'launch', 'gazebo.launch.py')
-    arg = ['gui', 'rviz', 'q1_awal', 'q2_awal', 'q3_awal', 'params_kontroler', 'massa_beban']
+    arg = ['gui', 'rviz', 'q1_awal', 'q2_awal', 'q3_awal', 'params_kontroler', 'massa_beban', 'skala']
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='false'),
@@ -28,6 +31,7 @@ def generate_launch_description():
         DeclareLaunchArgument('q3_awal', default_value='-1.0'),
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
+        DeclareLaunchArgument('skala', default_value=SK.LABEL),   # dari LENGAN_SKALA (satu sumber)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(gazebo),
             launch_arguments=[(a, LaunchConfiguration(a)) for a in arg] + [

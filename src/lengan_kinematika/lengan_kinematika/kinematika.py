@@ -21,10 +21,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Geometri dan batas sendi; harus sama dengan Xacro (dicek oleh test_kinematika.py)
-L1, L2, L3 = 0.10, 0.20, 0.15
-R1, R2, R3 = 0.030, 0.020, 0.015   # jari-jari silinder link1 (kolom), link2, link3
-R_ALAS, T_ALAS = 0.06, 0.01        # jari-jari dan tebal pelat alas (base_link)
+from lengan_kinematika import skala as SK
+
+# Geometri dan batas sendi: dari lengan_description/config/skala.yaml pada skala SK.S (sama dengan
+# Xacro, dicek oleh test_kinematika.py). Skala 1: L = 0.10/0.20/0.15, R = 0.030/0.020/0.015 m.
+L1, L2, L3 = SK.nilai('L1'), SK.nilai('L2'), SK.nilai('L3')
+R1, R2, R3 = SK.nilai('r1'), SK.nilai('r2'), SK.nilai('r3')   # jari-jari link1 (kolom), link2, link3
+R_ALAS, T_ALAS = SK.nilai('r_alas'), SK.nilai('t_alas')       # jari-jari dan tebal pelat alas
 BATAS = ((-math.pi, math.pi), (-0.5, 2.6), (-2.6, 2.6))  # rad, (bawah, atas) tiap sendi
 
 # Jangkauan jarak ujung dari sumbu bahu (titik (0, 0, L1))

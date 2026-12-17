@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- Parameter lengan dari satu sumber (config/skala.yaml) pada skala $(arg skala).
+     Dipakai lengan.urdf.xacro dan lengan_gazebo.urdf.xacro. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="skala" default="1.0"/>
+  <xacro:property name="skala_teks" value="$(arg skala)"/>
+  <xacro:property name="s" value="${float(skala_teks)}"/>
+  <xacro:property name="cfg_skala" value="${xacro.load_yaml('$(find lengan_description)/config/skala.yaml')}"/>
+  <xacro:property name="pkt" value="${cfg_skala['pangkat']}"/>
+  <xacro:property name="dsr" value="${cfg_skala['dasar']}"/>
+  <xacro:property name="fp" value="${s**pkt['panjang']}"/>
+  <xacro:property name="fm" value="${s**pkt['massa']}"/>
+  <xacro:property name="fi" value="${s**pkt['inersia']}"/>
+  <xacro:property name="L1" value="${dsr['L1']*fp}"/>
+  <xacro:property name="L2" value="${dsr['L2']*fp}"/>
+  <xacro:property name="L3" value="${dsr['L3']*fp}"/>
+  <xacro:property name="r1" value="${dsr['r1']*fp}"/>
+  <xacro:property name="r2" value="${dsr['r2']*fp}"/>
+  <xacro:property name="r3" value="${dsr['r3']*fp}"/>
+  <xacro:property name="r_alas" value="${dsr['r_alas']*fp}"/>
+  <xacro:property name="t_alas" value="${dsr['t_alas']*fp}"/>
+  <xacro:property name="col_mulai1" value="${dsr['col_mulai1']*fp}"/>
+  <xacro:property name="sisi_kubus" value="${dsr['sisi_kubus']*fp}"/>
+  <xacro:property name="m1" value="${dsr['m1']*fm}"/>
+  <xacro:property name="m2" value="${dsr['m2']*fm}"/>
+  <xacro:property name="m3" value="${dsr['m3']*fm}"/>
+  <xacro:property name="m_alas" value="${dsr['m_alas']*fm}"/>
+  <xacro:property name="i_alas" value="${[x*fi for x in dsr['i_alas']]}"/>
+  <xacro:property name="redaman" value="${dsr['redaman']*s**pkt['redaman']}"/>
+  <xacro:property name="batas_skala" value="${cfg_skala['batas']['%g' % s]}"/>
+  <xacro:property name="effort_maks" value="${float(batas_skala['effort'])}"/>
+  <xacro:property name="kecepatan_maks" value="${float(batas_skala['kecepatan'])}"/>
+</robot>

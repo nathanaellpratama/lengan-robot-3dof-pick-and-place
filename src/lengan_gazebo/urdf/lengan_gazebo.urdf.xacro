@@ -7,7 +7,9 @@
   <xacro:arg name="q2_awal" default="0.0"/>
   <xacro:arg name="q3_awal" default="0.0"/>
   <xacro:arg name="controllers" default="$(find lengan_gazebo)/config/controllers.yaml"/>
-  <!-- Beban di ujung lengan (kg): kubus padat sisi 3 cm, pusat massanya di tool0, menempel
+  <!-- Skala (config/skala.yaml lengan_description), diteruskan ke model lengan -->
+  <xacro:arg name="skala" default="1.0"/>
+  <!-- Beban di ujung lengan (kg): kubus padat sisi 3 cm x skala, pusat massanya di tool0, menempel
        kaku ke link3 sepanjang run (uji variasi beban). 0 = tanpa beban. Tanpa collision supaya
        tidak menyentuh lantai/objek; G(q) di kontroler TIDAK tahu beban ini. -->
   <xacro:arg name="massa_beban" default="0.0"/>
@@ -18,8 +20,8 @@
     <joint name="${nama}">
       <!-- Satu-satunya command interface: torsi. Batas sama dengan <limit effort> URDF -->
       <command_interface name="effort">
-        <param name="min">-5.0</param>
-        <param name="max">5.0</param>
+        <param name="min">${-effort_maks}</param>
+        <param name="max">${effort_maks}</param>
       </command_interface>
       <state_interface name="position">
         <param name="initial_value">${awal}</param>
@@ -30,7 +32,7 @@
   </xacro:macro>
 
   <xacro:property name="m_beban" value="$(arg massa_beban)"/>
-  <xacro:property name="sisi_beban" value="0.03"/>
+  <xacro:property name="sisi_beban" value="${sisi_kubus}"/>
   <xacro:if value="${float(m_beban) > 0}">
     <!-- Sendi fixed: saat URDF -> SDF, massa dan inersia beban digabung ke link3 -->
     <link name="beban">

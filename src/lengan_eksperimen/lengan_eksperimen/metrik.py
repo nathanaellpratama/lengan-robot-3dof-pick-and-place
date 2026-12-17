@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from lengan_kinematika import skala as SK
+
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import validasi as V
 
@@ -19,12 +21,12 @@ IDX = {k: i for i, k in enumerate(KOLOM)}
 
 PITA_STEP = 0.02         # pita settling step: 2% dari besar lompatan (per sendi)
 PITA_STEP_MIN = 1e-3     # rad, batas bawah pita step
-PITA_UJUNG = 1e-3        # m, pita settling posisi ujung lengan di titik henti (praktis)
-PITA_UJUNG_HALUS = 1e-4  # m, pita settling halus (membedakan kontroler yang sama-sama < 1 mm)
+PITA_UJUNG = SK.panjang(1e-3)        # m, pita settling posisi ujung lengan di titik henti (praktis)
+PITA_UJUNG_HALUS = SK.panjang(1e-4)  # m, pita settling halus (membedakan kontroler yang sama-sama < 1 mm)
 
 # Kriteria keberhasilan satu run (dibekukan di tahap 5 langkah 2, sebelum ada hasil fuzzy)
-TOL_GRIPPER = 1e-3       # m, galat ujung di akhir masa diam ambil/letak (saat gripper bertindak)
-TOL_HOME = 1e-3          # m, galat ujung di akhir rekaman
+TOL_GRIPPER = SK.panjang(1e-3)       # m, galat ujung di akhir masa diam ambil/letak (saat gripper bertindak)
+TOL_HOME = SK.panjang(1e-3)          # m, galat ujung di akhir rekaman
 STABIL_GALAT = 1e-3      # rad, rentang (maks - min) galat sendi pada 0.5 s terakhir
 STABIL_QD = 1e-2         # rad/s, kecepatan sendi maks pada 0.5 s terakhir
 # Khusus skenario sensor berderau (keputusan pengguna 2026-12-08): lengan bergetar halus akibat
@@ -85,7 +87,7 @@ def metrik_henti(t, q, p, h):
     return hasil
 
 
-def hitung(data, rencana, tau_maks=5.0):
+def hitung(data, rencana, tau_maks=SK.EFFORT_MAKS):
     """Semua metrik satu run."""
     t = kolom(data, 't')
     q, qr, tau = kolom(data, 'q'), kolom(data, 'qr'), kolom(data, 'tau')

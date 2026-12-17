@@ -22,6 +22,7 @@ import argparse
 import numpy as np
 
 from lengan_kinematika import dinamika as D
+from lengan_kinematika import skala as SK
 
 from . import skenario as S
 
@@ -78,7 +79,7 @@ def simulasi(param, rencana, dt=0.001, sub=2, beban=0.0, langkah_pertama_nol=Fal
         h = dt / sub
         tau_fisika = np.zeros(3) if (k == 1 and langkah_pertama_nol) else tau
         for _ in range(sub):                       # integrasi semi-implisit Euler
-            qd = np.clip(qd + h * D.percepatan(q, qd, tau_fisika, beban), -3.0, 3.0)
+            qd = np.clip(qd + h * D.percepatan(q, qd, tau_fisika, beban), -SK.KECEPATAN_MAKS, SK.KECEPATAN_MAKS)
             q = q + h * qd
     return out
 

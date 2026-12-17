@@ -1,0 +1,46 @@
+# Parameter kontroler pada skala 4 (S3, cabang skala4). DIBUAT OTOMATIS oleh
+#   LENGAN_SKALA=4 ros2 run lengan_eksperimen buat_konfigurasi_skala
+# Jangan diedit tangan: ubah sumbernya (kontroler.yaml, lengan_description/config/skala.yaml) atau
+# argumen --E0/--c. E0 dan c final (lihat docs).
+controller_manager:
+  ros__parameters:
+    update_rate: 1000
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    kontroler_sendi:
+      type: lengan_kontroler/KontrolerSendi
+
+kontroler_sendi:
+  ros__parameters:
+    joints: [joint1, joint2, joint3]
+    penentu_gain: tetap
+    # penempatan kutub (s + 30)^3, M_jj maks pnp_kuintik + HOME = [15.66, 17.19, 1.548] kg m^2
+    kp: [42280.0, 46400.0, 4178.0]
+    ki: [422800.0, 464000.0, 41780.0]
+    kd: [1384.0, 1521.0, 113.7]
+    tau_maks: [780.0, 780.0, 780.0]
+    kompensasi_gravitasi: true
+    gravitasi:                   # massa LENGAN saja, tanpa beban
+      g: 9.81
+      m2: 19.2
+      m3: 12.8
+      l2: 0.8
+      c2: 0.4
+      c3: 0.3
+    log_setiap: 10
+    fuzzy:
+      tabel: ""
+      E0: [0.000302, 0.000634, 0.00193]
+      c: 4.0
+      omega: 30.0
+      faktor_kp: [1.0, 1.5]
+      faktor_kd: [1.0, 2.0]
+      faktor_ki: [0.5, 1.0]
+    derau:
+      aktif: false
+      bit: 14
+      sigma: 0.0001
+      tau_v: 0.005
+      benih: 2026

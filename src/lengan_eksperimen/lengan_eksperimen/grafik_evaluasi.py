@@ -3,6 +3,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lengan_kinematika import skala as SK
+
 from . import metrik as M
 from . import skenario as S
 
@@ -111,7 +113,7 @@ def gambar_derau(hasil, keluar: Path, benih):
         _gaya(ax, judul, sat)
     h, l = axs.flat[0].get_legend_handles_labels()
     fig.legend(h, l, loc='upper center', ncol=3, frameon=False, fontsize=9)
-    fig.text(0.01, 0.005, f'pnp_derau (pnp kuintik, 0.1 kg). Batang = rata-rata {len(benih)} benih {benih}, '
+    fig.text(0.01, 0.005, f"pnp_derau (pnp kuintik, {S.SKENARIO['pnp_derau']['beban']:g} kg). Batang = rata-rata {len(benih)} benih {benih}, "
              'garis = simpangan baku, titik = tiap benih. Metrik dari keadaan asli simulator.',
              fontsize=8, color=TEKS2)
     fig.tight_layout(rect=(0, 0.02, 1, 0.94))
@@ -119,7 +121,7 @@ def gambar_derau(hasil, keluar: Path, benih):
     plt.close(fig)
 
 
-def gambar_waktu(hasil, keluar: Path, beban='0.2 kg'):
+def gambar_waktu(hasil, keluar: Path, beban=f'{S.BEBAN_EVALUASI[-1]:g} kg'):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -161,4 +163,6 @@ def gambar_semua(hasil, akar: Path):
                      ('tahap5_evaluasi_derau.png', lambda p: gambar_derau(hasil, p, BENIH_DERAU)),
                      ('tahap5_evaluasi_waktu.png', lambda p: gambar_waktu(hasil, p))):
         fn(akar / nama)
-        (docs / nama).write_bytes((akar / nama).read_bytes())
+        awalan = SK.awalan_docs()          # None = docs tidak ditimpa (LENGAN_HASIL diset)
+        if awalan is not None:
+            (docs / f'{awalan}{nama}').write_bytes((akar / nama).read_bytes())

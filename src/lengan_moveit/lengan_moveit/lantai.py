@@ -8,6 +8,7 @@ sendiri, jadi dicek oleh pemeriksaan self-collision MoveIt (lihat SRDF), tanpa o
 from __future__ import annotations
 
 import rclpy
+from lengan_kinematika import skala as SK
 from geometry_msgs.msg import Pose
 from moveit_msgs.msg import AllowedCollisionEntry, CollisionObject, PlanningScene, PlanningSceneComponents
 from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene
@@ -47,9 +48,9 @@ def main():
     obj = CollisionObject()
     obj.header.frame_id = 'world'
     obj.id = NAMA
-    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[2.0, 2.0, 0.1])]
+    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[SK.panjang(2.0), SK.panjang(2.0), SK.panjang(0.1)])]
     pose = Pose()
-    pose.position.z = -0.05
+    pose.position.z = SK.panjang(-0.05)
     pose.orientation.w = 1.0
     obj.primitive_poses = [pose]
     obj.operation = CollisionObject.ADD

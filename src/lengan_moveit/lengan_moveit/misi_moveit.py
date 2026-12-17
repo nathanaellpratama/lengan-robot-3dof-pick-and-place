@@ -25,6 +25,7 @@ import numpy as np
 from lengan_eksperimen import metrik as M
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 
@@ -32,18 +33,18 @@ from . import cabang as C
 from . import jembatan_inti as J
 from .uji_langkah_a import ACTION_JEMBATAN, Peluncur, cari_t_mulai, traj_dari_json
 
-AKAR = Path.home() / 'ros2_ws' / 'hasil' / 'tahap6' / 'langkah_c'
+AKAR = SK.akar_hasil() / 'tahap6' / 'langkah_c'
 PIPELINE = ('pilz_totg', 'pilz_ruckig')
 PROFIL = ('pilz_totg', 'pilz_ruckig', 'kuintik')
 NAMA_PROFIL = {'pilz_totg': 'TOTG', 'pilz_ruckig': 'TOTG + Ruckig', 'kuintik': 'kuintik kita'}
-BEBAN_R3 = (0.0, 0.2)
+BEBAN_R3 = (0.0, SK.massa(0.2))
 N_ULANG = 3
 TIMEOUT_IK = 0.05
-TOL_FK, TOL_JARAK = 1e-4, 1e-3
+TOL_FK, TOL_JARAK = SK.panjang(1e-4), 1e-3
 T_TUNGGU_AWAL = 2.0          # s waktu kontroler sebelum segmen pertama
 T_SETELAH = 0.5              # s setelah segmen terakhir selesai: galat HOME akhir diukur di sini
-TOL_UJUNG = 1e-3
-TAU_MAKS = 5.0
+TOL_UJUNG = SK.panjang(1e-3)
+TAU_MAKS = SK.EFFORT_MAKS
 
 
 def titik_misi():

@@ -25,16 +25,17 @@ import yaml
 from lengan_eksperimen import metrik as M
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 
 from . import jembatan_inti as J
 
-AKAR = Path.home() / 'ros2_ws' / 'hasil' / 'tahap6' / 'langkah_a'
+AKAR = SK.akar_hasil() / 'tahap6' / 'langkah_a'
 TARGET = (S.OBJEK[0], S.OBJEK[1], S.OBJEK[2] + S.TINGGI_ATAS)
 T_TUNGGU_AWAL = 2.0      # s waktu kontroler sebelum goal dikirim (lengan diam di HOME)
 T_SETELAH = 0.5          # s setelah jembatan menyatakan selesai: galat ujung akhir diukur di sini
-TOL_UJUNG = 1e-3         # m, kriteria galat ujung akhir
+TOL_UJUNG = SK.panjang(1e-3)         # m, kriteria galat ujung akhir
 TOL_REF = 1e-9           # rad, referensi log vs interpolasi Python
 ACTION_JEMBATAN = '/kontroler_sendi_ftj/follow_joint_trajectory'
 

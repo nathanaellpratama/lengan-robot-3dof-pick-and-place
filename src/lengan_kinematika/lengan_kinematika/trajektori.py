@@ -17,6 +17,7 @@ import numpy as np
 
 from . import dinamika as D
 from . import kinematika as K
+from . import skala as SK
 from . import validasi as V
 
 PROFIL = ('kuintik', 'kubik')
@@ -169,7 +170,7 @@ class HasilLintasan:
 
 
 def validasi_lintasan(traj: Trajektori, dt: float = 0.001, margin: float = 0.0,
-                      v_maks: float = 3.0, tau_maks: float = D.TORSI_MAKS,
+                      v_maks: float = SK.KECEPATAN_MAKS, tau_maks: float = D.TORSI_MAKS,
                       beban: float = 0.0) -> HasilLintasan:
     """Cek SETIAP titik referensi (tiap dt, sama dengan laju kontroler):
     batas sendi, lantai dan kolom (validasi.validasi), kecepatan <= v_maks, dan torsi model

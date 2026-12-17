@@ -27,22 +27,25 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from lengan_kinematika import skala as SK
+
 from . import metrik as M
 from . import skenario as S
 
 NILAI_C = (0.5, 0.71, 1.0, 1.41, 2.0, 2.83, 4.0)      # dibekukan
 URUTAN_C = tuple(sorted(NILAI_C, reverse=True))       # run: c terbesar (paling dekat nominal) dulu
-BATAS_SUMBANGAN = 1.0e-3                               # N·m, hanya di setel_pnp (opsi A)
+BATAS_SUMBANGAN = SK.torsi(1.0e-3)                               # N·m, hanya di setel_pnp (opsi A)
 TOLERANSI_SERI = 0.01                                  # J dalam 1% dari minimum dianggap seri
-AKAR_HASIL = Path.home() / 'ros2_ws' / 'hasil' / 'tahap5'
+AKAR_HASIL = SK.akar_hasil() / 'tahap5'
 AKAR_PID = AKAR_HASIL / 'setel_pid_beban_{b}'          # penyebut: PID tetap nominal, sudah dijalankan
 
 # 18 metrik: (skenario, kunci, keterangan, satuan, resolusi langkah 2 atau None)
-METRIK_PNP = (('rmse_ujung', 'RMSE ujung', 'mm', 0.01),
-              ('galat_ujung_maks', 'galat ujung maks', 'mm', 0.01),
+_r = SK.panjang(0.01)      # resolusi jarak (mm) skala 1 = 0.01, x s
+METRIK_PNP = (('rmse_ujung', 'RMSE ujung', 'mm', _r),
+              ('galat_ujung_maks', 'galat ujung maks', 'mm', _r),
               ('os_mrad', 'overshoot ambil/letak (Σ sendi, maks)', 'mrad', 0.01),
               ('settling_halus', 'settling halus ambil/letak (maks)', 's', 0.001),
-              ('simpangan_awal', 'simpangan awal', 'mm', 0.01),
+              ('simpangan_awal', 'simpangan awal', 'mm', _r),
               ('variasi_torsi', 'variasi torsi Σ', 'N·m/s', None))
 METRIK_STEP = (('os_persen', 'overshoot maks antar-sendi', '%', 0.1),
                ('settling_2', 'settling 2%', 's', 0.001),
@@ -165,7 +168,7 @@ def pilih_c(J: dict, lolos: dict):
 # ------------------------------------------------------------------ menjalankan
 def param_fuzzy() -> dict:
     from ament_index_python.packages import get_package_share_directory
-    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / 'kontroler.yaml'
+    f = Path(get_package_share_directory('lengan_kontroler')) / 'config' / SK.berkas_kontroler()
     return dict(yaml.safe_load(f.read_text())['kontroler_sendi']['ros__parameters']['fuzzy'])
 
 
@@ -206,11 +209,11 @@ def jalankan_semua(akar: Path, domain: int, berhenti: bool = True):
                   f'(t = {np.round(sg[nama][1], 3)} s)', flush=True)
         if sk == 'setel_pnp' and sg['pelacakan'][0].max() > BATAS_SUMBANGAN:
             if not berhenti:
-                print(f'        c={c:g} GUGUR (sumbangan gain pelacakan > 1 mN·m), run lain tetap '
+                print(f'        c={c:g} GUGUR (sumbangan gain pelacakan > {1e3 * BATAS_SUMBANGAN:g} mN·m), run lain tetap '
                       'dijalankan untuk kelengkapan tabel', flush=True)
                 continue
             print(f'BERHENTI: sumbangan perubahan gain di jendela pelacakan setel_pnp (c={c:g}, beban '
-                  f'{b:g} kg) {1e3 * sg["pelacakan"][0].max():.3f} mN·m > 1 mN·m. Sesuai keputusan '
+                  f'{b:g} kg) {1e3 * sg["pelacakan"][0].max():.3f} mN·m > {1e3 * BATAS_SUMBANGAN:g} mN·m. Sesuai keputusan '
                   'pengguna, tanya dulu sebelum melanjutkan (pembatas laju tidak ditambahkan '
                   'otomatis).', flush=True)
             return 3
@@ -274,7 +277,7 @@ def markdown(pid, baris, terpilih) -> str:
     for jendela in ('pelacakan', 'awal'):
         for sk in S.SKENARIO_PENYETELAN:
             for b in S.BEBAN_PENYETELAN:
-                ket = 'syarat ≤ 1' if (sk == 'setel_pnp' and jendela == 'pelacakan') else 'dilaporkan'
+                ket = f'syarat ≤ {1e3 * BATAS_SUMBANGAN:g}' if (sk == 'setel_pnp' and jendela == 'pelacakan') else 'dilaporkan'
                 L.append(f'| sumbangan gain maks {jendela} (mN·m, j1/j2/j3) | {b:g} | {sk} ({ket}) | 0 | '
                          + ' | '.join('/'.join(f'{1e3 * v:.2f}' for v in baris[c]['sumbangan'][(sk, b)][jendela][0])
                                       for c in cs) + ' |')

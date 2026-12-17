@@ -1,0 +1,34 @@
+from glob import glob
+
+from setuptools import setup
+
+paket = 'lengan_pnp'
+
+setup(
+    name=paket,
+    version='0.1.0',
+    packages=[paket],
+    data_files=[
+        ('share/ament_index/resource_index/packages', ['resource/' + paket]),
+        ('share/' + paket, ['package.xml']),
+        ('share/' + paket + '/config', glob('config/*.yaml')),
+        ('share/' + paket + '/urdf', glob('urdf/*.xacro')),
+        ('share/' + paket + '/launch', glob('launch/*.launch.py')),
+        ('share/' + paket + '/rviz', glob('rviz/*.rviz')),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=True,
+    maintainer='pengembang',
+    description='Tahap 7: gripper statis, meja kerja, kubus, launch pick and place, uji 7A',
+    license='MIT',
+    tests_require=['pytest'],
+    entry_points={'console_scripts': [
+        'penanda_rviz = lengan_pnp.penanda_rviz:main',
+        'uji_7a = lengan_pnp.uji_7a:main',
+        'regresi_7a = lengan_pnp.regresi_7a:main',
+        'uji_7b = lengan_pnp.uji_7b:main',
+        'tahap7 = lengan_pnp.tahap7:main',
+        'konveyor = lengan_pnp.konveyor:main',
+        'ringkas_tahap7 = lengan_pnp.ringkas_tahap7:main',
+    ]},
+)

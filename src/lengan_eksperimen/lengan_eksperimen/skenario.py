@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 
@@ -18,17 +19,19 @@ HOME = np.array([0.0, 0.5, -1.0])          # pose awal/home (tidak singular)
 T_MULAI = 2.0                              # s, waktu kontroler saat referensi mulai
 T_TUNGGU = 2.0                             # s, rekam setelah referensi selesai
 
-# Pick and place: posisi objek dan tujuan diketahui (tanpa penglihatan), ketinggian di atasnya
-OBJEK = (0.22, 0.12, 0.04)
-TUJUAN = (0.18, -0.18, 0.04)
-TINGGI_ATAS = 0.08
-V_MAKS = 1.0                               # rad/s, kecepatan puncak referensi tiap segmen
+# Pick and place: posisi objek dan tujuan diketahui (tanpa penglihatan), ketinggian di atasnya.
+# Nilai skala 1; pada skala s: posisi x s, beban x s^3, V_MAKS x s^-0.5 (Froude), sudut dan waktu tetap.
+_p, _m = SK.panjang, SK.massa
+OBJEK = (_p(0.22), _p(0.12), _p(0.04))
+TUJUAN = (_p(0.18), _p(-0.18), _p(0.04))
+TINGGI_ATAS = _p(0.08)
+V_MAKS = 1.0 * SK.S ** -0.5                # rad/s, kecepatan puncak referensi tiap segmen
 T_DIAM = 0.5                               # s, diam di titik ambil/letak (waktu gripper)
 
 # Tahap 5: skenario PENYETELAN (hanya untuk memilih parameter fuzzy c) dipisah dari skenario
 # EVALUASI (dipakai untuk membandingkan kontroler). Posisi, target step, dan beban berbeda.
-BEBAN_PENYETELAN = (0.05, 0.15)            # kg
-BEBAN_EVALUASI = (0.0, 0.1, 0.2)           # kg
+BEBAN_PENYETELAN = (_m(0.05), _m(0.15))    # kg (skala 1)
+BEBAN_EVALUASI = (_m(0.0), _m(0.1), _m(0.2))  # kg (skala 1)
 SKENARIO_PENYETELAN = ('setel_pnp', 'setel_step')
 SKENARIO_EVALUASI = ('tahan', 'step', 'pnp_kuintik', 'pnp_kubik', 'pnp_derau')
 # hanya untuk memeriksa kode berjalan benar (bukan penyetelan, bukan evaluasi kinerja)
@@ -52,11 +55,11 @@ SKENARIO = {
     # pembanding syarat 3: kompensasi gravitasi dimatikan, gain sama
     'pnp_kuintik_tanpa_g': dict(jenis='pnp', profil='kuintik', param=dict(kompensasi_gravitasi=False)),
     # --- penyetelan (tahap 5): posisi objek/tujuan lain, arah gerak lain, ketinggian lain ---
-    'setel_pnp': dict(jenis='pnp', profil='kuintik', objek=(0.26, -0.08, 0.05),
-                      tujuan=(0.10, 0.24, 0.04), tinggi=0.06),
+    'setel_pnp': dict(jenis='pnp', profil='kuintik', objek=(_p(0.26), _p(-0.08), _p(0.05)),
+                      tujuan=(_p(0.10), _p(0.24), _p(0.04)), tinggi=_p(0.06)),
     'setel_step': dict(jenis='step', target=(-0.25, 0.70, -1.20)),
     # --- evaluasi dengan derau sensor (beban tetap 0.1 kg) ---
-    'pnp_derau': dict(jenis='pnp', profil='kuintik', beban=0.1, param=dict(derau=DERAU)),
+    'pnp_derau': dict(jenis='pnp', profil='kuintik', beban=_m(0.1), param=dict(derau=DERAU)),
     # --- uji fungsi kode (galat besar -> gain di batas, lalu kembali nominal; derau saat diam) ---
     'uji_fungsi': dict(jenis='step', target=(0.05, 0.55, -1.05)),
     'uji_fungsi_derau': dict(jenis='tahan', durasi=3.0, param=dict(derau=DERAU)),
