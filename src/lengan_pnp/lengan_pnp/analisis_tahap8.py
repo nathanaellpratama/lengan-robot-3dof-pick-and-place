@@ -9,9 +9,7 @@ program yang sama dan disimpan di tahap8/metrik/. Keluaran: docs/tahap8_hasil/.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
-import math
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -22,17 +20,14 @@ from lengan_eksperimen import metrik as M
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import kinematika as K
 from lengan_kinematika import skala as SK
-from lengan_pnp import gripper as GR
 from lengan_pnp import kriteria as KR
 from lengan_pnp import misi as MI
 from lengan_pnp import tahap7 as T7
 from lengan_pnp import tahap8 as T8
 from lengan_pnp import uji_7b as U
 from lengan_pnp.regresi_7a import banding_csv
-from lengan_pnp.ringkas_tahap7 import mcnemar_eksak, wilson
 
 NAN = float('nan')
-NAMA = {'pid_nominal': 'PID nominal', 'pid_tinggi': 'PID tinggi', 'fuzzy': 'PID-fuzzy'}
 PITA, PITA_HALUS = M.PITA_UJUNG, M.PITA_UJUNG_HALUS
 DIAM_QD, DIAM_GALAT = 0.01, PITA_HALUS            # syarat diam sebelum lepas (E3)
 
@@ -46,7 +41,7 @@ def metrik_misi(f: Path, r: S.Rencana, tujuan, massa: float) -> dict:
     h = KR.nilai(f, 1, r, tujuan, massa)
     d = np.loadtxt(f / 'run1.csv', delimiter=',', skiprows=1)
     m = M.hitung(d, r)
-    t, q, qr = M.kolom(d, 't'), M.kolom(d, 'q'), M.kolom(d, 'qr')
+    t, q = M.kolom(d, 't'), M.kolom(d, 'q')
     qd, qdr = M.kolom(d, 'qd'), M.kolom(d, 'qdr')
     p = M.fk_banyak(q)
     o = {'rmse_ujung_mm': m['pelacakan']['rmse_ujung_mm'], 'galat_puncak_mm': m['pelacakan']['galat_ujung_maks_mm'],
