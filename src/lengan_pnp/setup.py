@@ -29,6 +29,8 @@ setup(
         'uji_7b = lengan_pnp.uji_7b:main',
         'tahap7 = lengan_pnp.tahap7:main',
         'konveyor = lengan_pnp.konveyor:main',
+        'tahap8 = lengan_pnp.tahap8:main',
+        'analisis_tahap8 = lengan_pnp.analisis_tahap8:main',
         'ringkas_tahap7 = lengan_pnp.ringkas_tahap7:main',
     ]},
 )

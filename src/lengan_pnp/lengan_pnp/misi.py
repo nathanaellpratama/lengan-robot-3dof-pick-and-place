@@ -51,6 +51,7 @@ class Objek:
     y: float
     yaw: float | None = None             # None = menghadap sumbu kolom
     z_dasar: float = 0.0                 # tinggi alas objek (lantai 0; sabuk konveyor H_SABUK)
+    pose6: tuple | None = None           # (x, y, z, roll, pitch, yaw) lengkap, hanya E3 tahap 8
 
     def pose(self):
         yaw = TL.yaw_titik((self.x, self.y)) if self.yaw is None else self.yaw
@@ -75,6 +76,7 @@ class Dunia:
     kejadian: list[Kejadian] = field(default_factory=list)
     visual: str = ''                     # model visual tambahan (meja, zona, konveyor)
     pose_setiap: int = 1                 # langkah per baris berkas pose
+    tol: dict = field(default_factory=dict)   # ganti syarat lekat (jarak, qd, geser, miring); hanya E3
 
 
 def _isi_model(sdf: str) -> str:
@@ -84,11 +86,15 @@ def _isi_model(sdf: str) -> str:
 
 
 def model_kubus(o: Objek) -> str:
-    x, y, z, yaw = o.pose()
+    if o.pose6 is None:
+        x, y, z, yaw = o.pose()
+        roll = pitch = 0
+    else:
+        x, y, z, roll, pitch, yaw = o.pose6
     isi = _isi_model(TL.sdf_kubus(o.massa, o.nama))
     isi = re.sub(r'\s*<plugin filename="gz-sim-pose-publisher-system".*?</plugin>', '', isi, flags=re.S)
     return isi.replace(f'<model name="{o.nama}">',
-                       f'<model name="{o.nama}"><pose>{x!r} {y!r} {z!r} 0 0 {yaw!r}</pose>', 1)
+                       f'<model name="{o.nama}"><pose>{x!r} {y!r} {z!r} {roll!r} {pitch!r} {yaw!r}</pose>', 1)
 
 
 def sdf_g2(d: Dunia, folder: Path, nama_run: str) -> str:
@@ -102,11 +108,12 @@ def sdf_g2(d: Dunia, folder: Path, nama_run: str) -> str:
         if k.jenis == 'lekat':
             s += f'<x>{k.x!r}</x><y>{k.y!r}</y>'
         kj.append(s + '</kejadian>')
+    tol = {'jarak': TOL_JARAK, 'qd': TOL_QD, 'geser': TOL_GESER, 'miring': TOL_MIRING, **d.tol}
     plugin = (f'<plugin filename="{so}" name="lengan_gripper::GripperTerjadwal">'
               f'<robot>lengan</robot><link>link3</link><titik_alat>{_p(0.15)!r} 0 0</titik_alat>'
               f'<sendi>{SENDI}</sendi><tinggi_cengkeram>{TINGGI_CENGKERAM!r}</tinggi_cengkeram>'
-              f'<tol_jarak>{TOL_JARAK!r}</tol_jarak><tol_qd>{TOL_QD!r}</tol_qd>'
-              f'<tol_geser>{TOL_GESER!r}</tol_geser><tol_miring>{TOL_MIRING!r}</tol_miring>'
+              f'<tol_jarak>{tol["jarak"]!r}</tol_jarak><tol_qd>{tol["qd"]!r}</tol_qd>'
+              f'<tol_geser>{tol["geser"]!r}</tol_geser><tol_miring>{tol["miring"]!r}</tol_miring>'
               f'<pose_setiap>{d.pose_setiap}</pose_setiap>'
               f'<berkas_kejadian>{folder / (nama_run + "_kejadian.csv")}</berkas_kejadian>'
               f'<berkas_pose>{folder / (nama_run + "_pose.csv")}</berkas_pose>'
