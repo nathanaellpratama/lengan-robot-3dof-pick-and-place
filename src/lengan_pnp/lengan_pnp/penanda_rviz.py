@@ -34,14 +34,15 @@ class Penanda(Node):
         self.pose_kubus = (p.x, p.y, p.z, o.x, o.y, o.z, o.w)
 
     def _kotak(self, i, ns, pose, ukuran, rgb, alpha=1.0):
+        # float(): konversi pesan ke C menghentikan proses (abort) bila kolom float64 berisi int
         k = Marker()
         k.header.frame_id = 'world'
         k.ns, k.id, k.type, k.action = ns, i, Marker.CUBE, Marker.ADD
         (k.pose.position.x, k.pose.position.y, k.pose.position.z, k.pose.orientation.x,
-         k.pose.orientation.y, k.pose.orientation.z, k.pose.orientation.w) = pose
-        k.scale.x, k.scale.y, k.scale.z = ukuran
-        k.color.r, k.color.g, k.color.b = rgb
-        k.color.a = alpha
+         k.pose.orientation.y, k.pose.orientation.z, k.pose.orientation.w) = map(float, pose)
+        k.scale.x, k.scale.y, k.scale.z = map(float, ukuran)
+        k.color.r, k.color.g, k.color.b = map(float, rgb)
+        k.color.a = float(alpha)
         return k
 
     def terbitkan(self):
