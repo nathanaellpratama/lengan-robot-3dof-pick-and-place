@@ -77,6 +77,13 @@ def t_keberhasilan(H):
             s.append(f'{n}/{len(R)} [{a_(100 * lo, 1)}–{a_(100 * hi, 1)}%]')
         B.append(s)
     L += tabel(['massa objek', *[NAMA[k] for k in KTR]], B)
+    L += ['Dibaca bersama tabel di atas: RMS selisih kecepatan sendi 3 terhadap referensi selama objek dibawa, tanpa derau (rad/s, '
+          'median [terkecil–terbesar]; kolom CSV `getaran_bawa_j3`). K1–K7 tidak memeriksa besaran ini.', '']
+    S_ = []
+    for m in MASSA:
+        v = [nilai(ambil(H, 'E1_acak', k, m), 'getaran_bawa_j3') for k in KTR]
+        S_.append([kg(m) + ' kg', *[f'{a_(float(np.median(x)), 4)} [{a_(float(x.min()), 4)}–{a_(float(x.max()), 4)}]' for x in v]])
+    L += tabel(['massa objek', *[NAMA[k] for k in KTR]], S_)
     if semua:
         L += ['**Semua kontroler lulus semua run, jadi angka ini tidak membedakan kontroler.** Pembedanya hanya metrik kontinu.', '']
     G = []
@@ -142,7 +149,7 @@ M_E1 = [('galat puncak di jendela angkat', 'angkat_puncak_mm', 'mm', 2), ('RMSE 
         ('galat puncak di jendela lepas', 'lepas_puncak_mm', 'mm', 2),
         ('overshoot di letak', 'overshoot_letak_mrad', 'mrad', 2),
         ('objek ke tujuan', 'objek_ke_tujuan_mm', 'mm', 2),
-        ('getaran j3 saat membawa beban', 'getaran_bawa_j3', 'rad/s', 4),
+        ('selisih kecepatan j3 terhadap referensi saat membawa objek, tanpa derau', 'getaran_bawa_j3', 'rad/s', 4),
         ('torsi puncak j2', 'tau_puncak_j2', 'N·m', 1), ('variasi torsi j3', 'tau_variasi_j3', 'N·m/s', 1)]
 M_E3 = [('puncak galat ujung', 'puncak_mm', 'mm', 2), ('waktu ke puncak', 'waktu_puncak_s', 's', 3),
         ('pulih ke ≤ 4 mm', 'pulih_4mm_s', 's', 3), ('pulih ke ≤ 0,4 mm', 'pulih_04mm_s', 's', 3),
@@ -249,12 +256,14 @@ def _massa(ax, ms):
     ax.set_xticklabels([kg(m) for m in ms])
 
 
-def _garis(ax, H, kel, kunci, ms, rentang=True, geser=0.28, hanya_diam=False):
+def _garis(ax, H, kel, kunci, ms, rentang=True, geser=0.28, hanya_diam=False, tanpa_nol=False):
     for i, k in enumerate(KTR):
         x, y, lo, hi = [], [], [], []
         for m in ms:
             v = nilai([h for h in ambil(H, kel, k, m) if not hanya_diam or h['diam']], kunci)
             v = v[np.isfinite(v)]
+            if tanpa_nol:                                # 0 s = tidak melewati batas: digambar terpisah
+                v = v[v > 0]
             if len(v):
                 x.append(m + (i - 1) * geser); y.append(np.median(v)); lo.append(v.min()); hi.append(v.max())
         y, lo, hi = map(np.array, (y, lo, hi))
@@ -324,15 +333,21 @@ def grafik(H):
     for a, (kn, jd, y) in zip(ax, (('puncak_mm', 'Puncak galat', 'galat ujung lengan (mm)'),
                                    ('pulih_4mm_s', 'Waktu pulih ke ≤ 4 mm', 'waktu (s)'),
                                    ('pulih_04mm_s', 'Waktu pulih ke ≤ 0,4 mm', 'waktu (s)'))):
-        _garis(a, H, 'E3', kn, MASSA[1:], rentang=False, geser=0.0, hanya_diam=True)
+        _garis(a, H, 'E3', kn, MASSA[1:], rentang=False, geser=0.0, hanya_diam=True, tanpa_nol=kn.startswith('pulih'))
         for k in KTR:                                    # penanda kosong = belum diam sebelum lepas
             for h in ambil(H, 'E3', k):
                 if not h['diam'] and h[kn] is not None and np.isfinite(h[kn]):
                     a.plot(h['massa'], h[kn], marker=BENTUK[k], ms=7, mfc='white', mec=WARNA[k], mew=1.8, zorder=4)
+                if kn.startswith('pulih') and h[kn] == 0:    # tidak pernah melewati batas: tanda silang, tanpa garis
+                    a.plot(h['massa'], 0, marker='x', ms=8, mec=WARNA[k], mew=2.2, ls='', zorder=5, clip_on=False)
+                    a.annotate(f'{NAMA[k]}: tidak\nmelewati batas', (h['massa'], 0), xytext=(9, 5), textcoords='offset points',
+                               fontsize=8, color=TEKS2, va='bottom')
         _ax(a, jd, y, xm)
+        a.tick_params(axis='x', pad=8)
     fig.subplots_adjust(left=0.06, right=0.985, top=0.83, bottom=0.21, wspace=0.24)
     _simpan(fig, 'G3_puncak_dan_pemulihan.png', 'E3, satu run per titik (simulasi dapat diulang persis). Penanda kosong = lengan belum diam '
-            'sebelum objek\ndilepas, jadi bukan respons langkah murni. 0 s berarti galat tidak pernah melewati batas.', axs0=ax[0])
+            'sebelum objek\ndilepas, jadi bukan respons langkah murni. Tanda silang (×) = galat tidak pernah melewati batas, '
+            'jadi tidak ada waktu pulih dan titiknya tidak disambung.', axs0=ax[0])
 
     # G4
     fig, ax = plt.subplots(1, 2, figsize=(10.5, 4.6))
@@ -381,12 +396,12 @@ def grafik(H):
     ax[0].set_xticks(range(3))
     ax[0].set_xticklabels([NAMA[k] for k in KTR])
     ax[0].set_xlim(-0.5, 2.5)
-    _ax(ax[0], 'Sensor berderau, lengan diam di HOME', 'RMS kecepatan sendi (rad/s)')
+    _ax(ax[0], 'Getaran: sensor berderau, diam di HOME', 'RMS kecepatan sendi (rad/s)')
     _garis(ax[1], H, 'E1_acak', 'getaran_bawa_j3', MASSA)
-    _ax(ax[1], 'Tanpa derau, sendi 3 saat membawa objek', 'RMS selisih kecepatan (rad/s)', xm, log=True)
+    _ax(ax[1], 'Selisih kecepatan sendi 3 terhadap referensi (tanpa derau)', 'RMS selisih kecepatan (rad/s)', xm, log=True)
     fig.subplots_adjust(left=0.075, right=0.985, top=0.84, bottom=0.2, wspace=0.22)
-    _simpan(fig, 'G6_getaran.png', 'Kiri: E1-derau 6,4 kg, satu titik per benih, sendi dengan getaran terbesar. Kanan: E1, median dan rentang '
-            '20 pasangan; selisih antara kecepatan sendi dan kecepatan referensi.', axs0=ax[1])
+    _simpan(fig, 'G6_getaran.png', 'Kiri: E1-derau 6,4 kg, satu titik per benih, sendi dengan getaran terbesar. Kanan: E1, median dan '
+            'rentang 20 pasangan, selama objek dibawa.', axs0=ax[1])
 
     # G7
     fig, ax = plt.subplots(figsize=(7.6, 4.3))
