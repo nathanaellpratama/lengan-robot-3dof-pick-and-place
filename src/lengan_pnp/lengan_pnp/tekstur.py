@@ -61,16 +61,27 @@ def lantai(px_sel: int = 32) -> Image.Image:
     return Image.fromarray(_u8(rgb), 'RGB')
 
 
-def jaring(nx: int = 10, ny: int = 18, px_sel: int = 32, kawat: int = 2) -> Image.Image:
-    """Jaring kawat logam terang, nx x ny lubang; lubang transparan (alpha 0, alpha test Gazebo).
-    Pass visual kedua: kawat tipis (2/32 sel) dan terang, jarak 0.1 m x (s/4), supaya tidak gelap/moire."""
+JARING_PX_SEL = 16           # piksel per sel (malam D6; sebelumnya 32)
+JARING_KAWAT = 2             # piksel kawat per sel = 1/8 sel (s = 4: 25 mm pada jarak 0.2 m)
+JARING_TEPI = 4              # bingkai tepi panel (dua kali kawat)
+
+
+def jaring(nx: int = 10, ny: int = 18, px_sel: int = JARING_PX_SEL, kawat: int = JARING_KAWAT,
+           tepi: int = JARING_TEPI) -> Image.Image:
+    """Jaring kawat logam, nx x ny lubang; lubang transparan (alpha 0, alpha test Gazebo).
+    Malam D6: jarak kawat 2x (0.2 m x s/4), kawat 1/8 sel, bingkai tepi 2x kawat, teratur (tanpa pola acak),
+    sel sedikit (16 piksel) supaya mipmap Gazebo tetap memuat kawat 1-2 texel pada jarak kamera awal
+    (kawat tipis di tekstur besar putus-putus/moire karena alpha rata-rata di mipmap jatuh di bawah ambang)."""
     w, h = nx * px_sel, ny * px_sel
     x, y = np.arange(w), np.arange(h)
-    m = (x[None, :] % px_sel < kawat) | (y[:, None] % px_sel < kawat)
-    m[:, -kawat:] = True                       # tepi kanan dan bawah tertutup
-    m[-kawat:, :] = True
+    # kawat di tengah tiap batas sel (selaras dengan blok mipmap 2x2) + bingkai tepi
+    m = ((x[None, :] + kawat // 2) % px_sel < kawat) | ((y[:, None] + kawat // 2) % px_sel < kawat)
+    m[:, :tepi] = True
+    m[:, -tepi:] = True
+    m[:tepi, :] = True
+    m[-tepi:, :] = True
     img = np.zeros((h, w, 4), np.uint8)
-    img[..., :3] = _u8((0.80, 0.81, 0.83))
+    img[..., :3] = _u8((0.66, 0.67, 0.70))
     img[..., 3] = np.where(m, 255, 0)
     return Image.fromarray(img, 'RGBA')
 

@@ -71,7 +71,7 @@ PAGAR_Y_DEPAN = -0.40          # ujung depan sisi kiri/kanan (depan terbuka)
 PAGAR_PANEL = 0.24             # lebar panel sisi belakang (5 panel)
 Z_LENGAN_MAKS = 0.295          # titik tertinggi selubung visual lengan di atas z = 0 (68 run arsip: 0.2904)
 PAGAR_TINGGI = max(1.9 / 4, Z_LENGAN_MAKS + DALAM + 0.3 / 4)   # dari lantai baru (s = 4: 2.18 m)
-JARING_JARAK = 0.1 / 4         # jarak kawat (s = 4: 0.10 m)
+JARING_JARAK = 0.2 / 4         # jarak kawat (s = 4: 0.20 m; malam D6, sebelumnya 0.10 m: moire)
 # sabuk yang menembus sisi kiri/kanan (dicek sama dengan konveyor.sabuk() oleh test_tampilan)
 SABUK_Y = (-0.13766, 0.13766)  # pusat y sabuk bawah/atas
 SABUK_LEBAR = 0.09
@@ -570,6 +570,9 @@ def visual_pagar() -> list[str]:
                     n = len(tiang)
                     v.append(_kuning(f'pagar_tiang{n}', x, y, zl + H / 2, tt, tt, H))
                     v.append(_kuning(f'pagar_kaki{n}', x, y, zl + 0.0015, 0.032, 0.032, 0.003))
+                    for j, (dx, dy) in enumerate(((0.011, 0.011), (-0.011, -0.011), (0.011, -0.011),
+                                                  (-0.011, 0.011))):
+                        v.append(_baut(f'pagar_baut{n}{j}', _p(x + dx), _p(y + dy), _p(zl + 0.003), _p(0.006)))
             um = (u0 + u1) / 2
             x, y, yaw = _titik(sisi, um)
             L = u1 - u0
@@ -580,6 +583,8 @@ def visual_pagar() -> list[str]:
                 v += _pintu(nm, sisi, u0, u1, zl, zt, tt, tr)
                 continue
             v.append(_kuning(f'{nm}_rel_tengah', x, y, zm, L, tr, tr, yaw))
+            if jenis == 'jaring':                  # rel bawah (malam D6): bingkai panel bawah
+                v.append(_kuning(f'{nm}_rel_bawah', x, y, zl + 0.02 + tr / 2, L, tr * 0.8, tr, yaw))
             v.append(_jaring(f'{nm}_jaring_atas', x, y, (zm + tr / 2 + zt - tr) / 2, lebar_panel,
                              zt - tr - zm - tr / 2, yaw))
             if jenis == 'jaring':
@@ -588,6 +593,51 @@ def visual_pagar() -> list[str]:
             else:                                  # bukaan: rel tengah = palang atas bukaan, bawah kosong
                 v.append(_kuning(f'{nm}_palang_bukaan', x, y, zm - tr, L, tr * 0.8, tr, yaw))
     v += _estop()
+    v += _lampu_menara()
+    v += _papan_peringatan()
+    return v
+
+
+def _papan_peringatan() -> list[str]:
+    """Papan peringatan piktogram (malam D6, tanpa teks): pelat kuning + segitiga dan tanda seru hitam
+    (mesh k_segitiga), di rel atas jaring. Belakang: dua papan menghadap ke dalam sel (-y);
+    kanan: satu papan menghadap ke luar (+x), terlihat dari kamera depan_miring."""
+    v = []
+    z = PAGAR_TINGGI - DALAM - 0.11
+    tempat = [('belakang', -0.24, -math.pi / 2), ('belakang', 0.24, -math.pi / 2), ('kanan', 0.30, 0.0)]
+    for i, (sisi, u, yaw_muka) in enumerate(tempat):
+        x, y, _ = _titik(sisi, u)
+        n = (0.0, -1.0) if sisi == 'belakang' else (1.0, 0.0)          # arah muka papan
+        d = 0.006
+        xp, yp = x + n[0] * d, y + n[1] * d
+        yaw = 0.0 if sisi == 'belakang' else math.pi / 2
+        v.append(kotak(f'papan{i}', _p(xp), _p(yp), _p(z), _p(0.05 if sisi == 'belakang' else 0.002),
+                       _p(0.002 if sisi == 'belakang' else 0.05), _p(0.05), KUNING_PAGAR, kasar=0.4))
+        # k_segitiga di bidang xy (puncak +y, tebal +z) -> roll +pi/2: puncak ke +z, tebal ke -y (muka -y)
+        k = 0.017
+        xs, ys = xp + n[0] * 0.001, yp + n[1] * 0.001
+        v.append(mesh(f'papan{i}_piktogram', 'k_segitiga', _p(xs), _p(ys), _p(z - 0.003), _p(k), _p(k),
+                      _p(0.0008), (0.05, 0.05, 0.05), math.pi / 2, 0.0, yaw, kasar=0.6))
+    return v
+
+
+def _lampu_menara() -> list[str]:
+    """Lampu menara statis merah-kuning-hijau di puncak tiang depan kanan (dekat E-stop): dudukan gelap,
+    tiga tabung warna (hanya hijau menyala, sel berjalan), tutup abu. Malam D6."""
+    x, y = PAGAR_X, PAGAR_Y_DEPAN
+    z = -DALAM + PAGAR_TINGGI
+    r, t = 0.009, 0.014
+    v = [silinder('menara_dudukan', _p(x), _p(y), _p(z + 0.004), _p(0.008), _p(0.008), PANEL, kasar=0.5),
+         silinder('menara_tiang', _p(x), _p(y), _p(z + 0.014), _p(0.003), _p(0.012), ALUMINIUM, kasar=0.3,
+                  logam=0.6)]
+    zc = z + 0.020
+    for i, (rgb, nyala) in enumerate((((0.10, 0.85, 0.20), True), ((0.95, 0.70, 0.05), False),
+                                      ((0.90, 0.08, 0.06), False))):
+        warna = rgb if nyala else tuple(0.55 * c for c in rgb)
+        v.append(silinder(f'menara_{i}', _p(x), _p(y), _p(zc + (i + 0.5) * t), _p(r), _p(t * 0.96), warna,
+                          emisi=tuple(0.9 * c for c in rgb) if nyala else None, kasar=0.25))
+    v.append(silinder('menara_tutup', _p(x), _p(y), _p(zc + 3 * t + 0.002), _p(r), _p(0.004), (0.55, 0.56, 0.58),
+                      kasar=0.4))
     return v
 
 
@@ -611,13 +661,20 @@ def _pintu(nm, sisi, u0, u1, zl, zt, tt, tr) -> list[str]:
         v.append(_jaring(f'{nm}_pintu_jaring{i}', x, y, (za + zb) / 2, a1 - a0 - 2 * tb, zb - za, yaw))
     # engsel (dua silinder kecil) di sisi u1, gagang tegak di sisi u0 (menghadap ke luar sel)
     luar = -1 if sisi == 'kiri' else 1
-    for i, ze in enumerate((z0 + 0.06, z1 - 0.06)):
+    yaw_sisi = 0.0 if sisi == 'belakang' else math.pi / 2
+    for i, ze in enumerate((z0 + 0.04, (z0 + z1) / 2, z1 - 0.07)):       # engsel mesh k_engsel (malam D6)
         xe, ye, _ = _titik(sisi, a1 + g / 2)
-        v.append(silinder(f'{nm}_engsel{i}', _p(xe), _p(ye), _p(ze), _p(0.004), _p(0.03), PORTAL_BINGKAI,
-                          kasar=0.3, logam=0.8))
+        v.append(mesh(f'{nm}_engsel{i}', 'k_engsel', _p(xe + luar * 0.004), _p(ye), _p(ze), _p(0.02), _p(0.02),
+                      _p(0.03), PORTAL_BINGKAI, 0.0, 0.0, yaw_sisi, kasar=0.3, logam=0.8))
     xg, yg, _ = _titik(sisi, a0 + 0.03)
     v.append(silinder(f'{nm}_gagang', _p(xg + luar * 0.012), _p(yg), _p(zc), _p(0.003), _p(0.06),
                       PORTAL_BINGKAI, kasar=0.3, logam=0.8))
+    for i, dz in enumerate((-0.024, 0.024)):                             # dudukan gagang
+        v.append(kotak(f'{nm}_gagang_dudukan{i}', _p(xg + luar * 0.006), _p(yg), _p(zc + dz), _p(0.012),
+                       _p(0.005), _p(0.005), PORTAL_BINGKAI, kasar=0.3, logam=0.8))
+    xl, yl, _ = _titik(sisi, a0 + 0.006)                                 # lidah sakelar di bingkai pintu
+    v.append(kotak(f'{nm}_lidah', _p(xl + luar * 0.010), _p(yl), _p(zc + 0.03), _p(0.008), _p(0.006),
+                   _p(0.012), (0.70, 0.71, 0.73), kasar=0.3, logam=0.7))
     # sakelar pengaman pintu di tiang u0: kotak hitam + kepala kuning
     xs, ys, _ = _titik(sisi, u0)
     v.append(kotak(f'{nm}_sakelar', _p(xs + luar * 0.012), _p(ys), _p(zc + 0.03), _p(0.012), _p(0.018), _p(0.03),
@@ -642,7 +699,14 @@ def _estop() -> list[str]:
             silinder('estop_jamur', _p(x), _p(y - 0.022), _p(z), _p(0.008), _p(0.006), MERAH_ESTOP,
                      roll=math.pi / 2, emisi=(0.25, 0.0, 0.0), kasar=0.3),
             silinder('estop_leher', _p(x), _p(y - 0.0175), _p(z), _p(0.005), _p(0.004), PANEL, roll=math.pi / 2,
-                     kasar=0.5)]
+                     kasar=0.5),
+            # malam D6: pelat dasar abu di tiang, kerah kuning di sekeliling jamur, kabel turun
+            kotak('estop_pelat', _p(x), _p(y - 0.0045), _p(z), _p(0.03), _p(0.002), _p(0.04), (0.55, 0.56, 0.58),
+                  kasar=0.5),
+            silinder('estop_kerah', _p(x), _p(y - 0.0195), _p(z), _p(0.0105), _p(0.003), KUNING_PAGAR,
+                     roll=math.pi / 2, kasar=0.4),
+            kotak('estop_kabel', _p(x), _p(y - 0.010), _p((-DALAM + z - 0.011) / 2), _p(0.004), _p(0.004),
+                  _p(z - 0.011 + DALAM), PANEL, kasar=0.6)]
 
 
 def visual_sel() -> str:
