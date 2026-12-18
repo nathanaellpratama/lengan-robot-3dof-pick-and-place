@@ -378,6 +378,64 @@ def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: f
     for i, (dy, rgb) in enumerate(((-_p(0.012), LAMPU_MERAH), (_p(0.012), LAMPU_HIJAU))):
         v.append(silinder(f'portal_lampu{i}_{nama}', muka, cy + dy, pz, _p(0.0065), _p(0.004), rgb,
                           pitch=math.pi / 2, emisi=tuple(0.8 * c for c in rgb), kasar=0.2))
+    v += detail_portal(nama, xc, arah_luar, cy, lb, tb, h, T, dind, zp)
+    return v
+
+
+TIRAI = (0.10, 0.10, 0.11)
+TIRAI_TEBAL = 0.0015                   # skala 1; tirai karet di muka dalam bukaan
+TIRAI_JARAK = 0.0003
+
+
+def detail_portal(nama, xc, arah_luar, cy, lb, tb, h, T, dind, zp) -> list[str]:
+    """Detail portal (malam D5, visual saja): panel berlapis bergaris sambungan di kedua dinding luar,
+    kisi ventilasi, tirai karet (strip tegak) di muka dalam bukaan, panel kontrol dengan layar gelap dan
+    dua tombol, jalur kabel dari atap ke lantai, baut dudukan."""
+    v = []
+    zl = z_lantai()
+    lebar_rumah = lb + 2 * dind
+    zt = h + tb                                    # bawah atap
+    tinggi = zt - zp
+    for i, s in enumerate((-1, 1)):
+        yo = cy + s * lebar_rumah / 2
+        # dua panel berlapis (bawah, atas) sedikit menonjol, celah gelap di antaranya = garis sambungan
+        for j, (za, zb) in enumerate(((zp + _p(0.004), zp + 0.55 * tinggi - _p(0.002)),
+                                      (zp + 0.55 * tinggi + _p(0.002), zt - _p(0.004)))):
+            v.append(kotak(f'portal_lapis{i}{j}_{nama}', xc, yo + s * _p(0.0008), (za + zb) / 2, T - _p(0.008),
+                           _p(0.0016), zb - za, (0.94, 0.95, 0.96), kasar=0.45))
+        v.append(kotak(f'portal_sambung{i}_{nama}', xc, yo + s * _p(0.0004), zp + 0.55 * tinggi, T - _p(0.004),
+                       _p(0.0008), _p(0.0012), GELAP_ALUR))
+        # kisi ventilasi: 6 bilah gelap di panel atas
+        for k in range(6):
+            v.append(kotak(f'portal_kisi{i}{k}_{nama}', xc, yo + s * _p(0.0018),
+                           zp + 0.72 * tinggi + k * _p(0.0045), 0.5 * T, _p(0.0006), _p(0.0018), PANEL))
+        # baut dudukan: dua per sisi di atas plinth
+        for k, dx in enumerate((-0.35 * T, 0.35 * T)):
+            v.append(_baut(f'portal_baut{i}{k}_{nama}', xc + dx, yo + s * _p(0.004), zl + _p(PORTAL_PLINTH),
+                           _p(0.004)))
+    # tirai karet: strip tegak di muka dalam (menghadap lengan), menggantung dari atas bukaan
+    xt = xc - arah_luar * (T / 2 + _p(PORTAL_TONJOL) + _p(TIRAI_JARAK) + _p(TIRAI_TEBAL) / 2)
+    n = 7
+    w = lb / n
+    for k in range(n):
+        yk = cy - lb / 2 + (k + 0.5) * w
+        v.append(kotak(f'portal_tirai{k}_{nama}', xt, yk, h + tb * 0.52, _p(TIRAI_TEBAL), w - _p(0.0012),
+                       tb * 0.92, TIRAI, kasar=0.9))
+    # panel kontrol di muka dalam dinding +y: kotak, layar gelap, dua tombol
+    xm = xc - arah_luar * (T / 2 + _p(0.002))
+    yp = cy + lb / 2 + dind / 2
+    zc = h + 0.45 * tb
+    v.append(kotak(f'portal_kontrol_{nama}', xm, yp, zc, _p(0.004), _p(0.022), _p(0.032), (0.80, 0.81, 0.83)))
+    v.append(kotak(f'portal_layar_{nama}', xm - arah_luar * _p(0.0022), yp, zc + _p(0.006), _p(0.0006),
+                   _p(0.016), _p(0.010), (0.02, 0.03, 0.05), emisi=(0.0, 0.04, 0.08), kasar=0.1))
+    for k, (dy, rgb) in enumerate(((-_p(0.005), (0.1, 0.75, 0.2)), (_p(0.005), (0.85, 0.1, 0.08)))):
+        v.append(silinder(f'portal_tombol{k}_{nama}', xm - arah_luar * _p(0.0025), yp + dy, zc - _p(0.008),
+                          _p(0.0025), _p(0.002), rgb, pitch=math.pi / 2, kasar=0.3))
+    # jalur kabel: dari atap turun di muka luar (jauh dari lengan) dinding -y ke lantai
+    xk = xc + arah_luar * (T / 2 + _p(0.003))
+    yk = cy - lb / 2 - dind / 2
+    v.append(kotak(f'portal_kabel_{nama}', xk, yk, (zl + zt + _p(PORTAL_ATAP)) / 2, _p(0.006), _p(0.008),
+                   zt + _p(PORTAL_ATAP) - zl, (0.30, 0.31, 0.33), kasar=0.6))
     return v
 
 
@@ -385,7 +443,10 @@ def rentang_portal(x_ujung: float, arah_luar: int) -> tuple[float, float]:
     """Rentang x portal termasuk tonjolan bukaan (untuk uji: objek antrean dan stasiun tidak tertutup)."""
     T = _p(PORTAL_TEBAL)
     xc = x_ujung + arah_luar * (T / 2 - _p(PORTAL_MASUK))
-    return (xc - T / 2 - _p(PORTAL_TONJOL), xc + T / 2 + _p(PORTAL_TONJOL))
+    # muka dalam (ke arah lengan) termasuk tirai karet (malam D5); muka luar: jalur kabel 6 mm x s
+    dalam = T / 2 + _p(PORTAL_TONJOL) + _p(TIRAI_JARAK) + _p(TIRAI_TEBAL)
+    luar = T / 2 + _p(0.006)
+    return (xc - (luar if arah_luar < 0 else dalam), xc + (dalam if arah_luar < 0 else luar))
 
 
 # --------------------------------------------------------------------------- lingkungan (V4)
