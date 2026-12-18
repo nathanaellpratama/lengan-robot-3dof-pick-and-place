@@ -225,6 +225,163 @@ def selubung_lengan_depan(x: float) -> float:
     return (1.4 if u < 0.35 - 1e-9 else 1.2 if u < 0.68 - 1e-9 else 1.0) * r3
 
 
+# --------------------------------------------------------------------------- pustaka mesh kecil (malam D1)
+# Ukuran satuan (dipakai ulang lewat <mesh scale>), bukan ukuran nyata: satu berkas untuk semua instansi.
+def poligon(r: float, k: int, sudut0: float = 0.0) -> np.ndarray:
+    t = sudut0 + np.linspace(0, 2 * np.pi, k, endpoint=False)
+    return np.stack([r * np.cos(t), r * np.sin(t)], 1)
+
+
+def prisma(uv_list, z_list) -> tuple[np.ndarray, np.ndarray]:
+    """Loft sumbu z: cincin uv_list[i] (k x 2) pada ketinggian z_list[i]; kedua ujung ditutup."""
+    return loft([np.column_stack([uv, np.full(len(uv), z)]) for uv, z in zip(uv_list, z_list)])
+
+
+def cincin(r_dalam: float, r_luar: float, z0: float, z1: float, k: int = 24):
+    """Cincin (annulus) sumbu z, tertutup, normal keluar."""
+    t = np.linspace(0, 2 * np.pi, k, endpoint=False)
+    c, s_ = np.cos(t), np.sin(t)
+    lap = [(r_luar, z0), (r_luar, z1), (r_dalam, z1), (r_dalam, z0)]      # penampang, keliling tertutup
+    v = np.concatenate([np.column_stack([r * c, r * s_, np.full(k, z)]) for r, z in lap])
+    f = []
+    for i in range(4):
+        a, b = i * k, ((i + 1) % 4) * k
+        for j in range(k):
+            j1 = (j + 1) % k
+            f += [(a + j, a + j1, b + j1), (a + j, b + j1, b + j)]
+    f = np.array(f)
+    if volume_bertanda(v, f) < 0:
+        f = f[:, ::-1]
+    return v, f
+
+
+def kotak(x0, x1, y0, y1, z0, z1):
+    v = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], float)
+    f = np.array([(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4),
+                  (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)])
+    if volume_bertanda(v, f) < 0:
+        f = f[:, ::-1]
+    return v, f
+
+
+def geser(bagian, d):
+    v, f = bagian
+    return v + np.asarray(d, float), f
+
+
+def putar_x(bagian):
+    """Putar 90 derajat terhadap x (sumbu z -> -y)."""
+    v, f = bagian
+    return v @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float).T, f
+
+
+def k_baut():
+    """Kepala baut segi enam (lebar kunci 1, tinggi 0.6, tepi atas dipotong) + ring tipis. Alas di z = 0."""
+    rk = 0.5 / np.cos(np.pi / 6)
+    kepala = prisma([poligon(rk, 6, np.pi / 6), poligon(rk, 6, np.pi / 6), poligon(0.85 * rk, 6, np.pi / 6)],
+                    [0.12, 0.62, 0.72])
+    ring = prisma([poligon(0.82, 12)] * 2, [0.0, 0.12])
+    return gabung(ring, kepala)
+
+
+def k_mur():
+    """Mur segi enam pada ujung batang ulir yang menonjol. Alas di z = 0."""
+    rk = 0.5 / np.cos(np.pi / 6)
+    mur = prisma([poligon(0.9 * rk, 6, np.pi / 6), poligon(rk, 6, np.pi / 6), poligon(rk, 6, np.pi / 6),
+                  poligon(0.9 * rk, 6, np.pi / 6)], [0.0, 0.08, 0.72, 0.8])
+    batang_ = prisma([poligon(0.3, 10)] * 2, [0.8, 1.15])
+    return gabung(mur, batang_)
+
+
+def k_cincin_baut(n: int = 8):
+    """Cincin baut lingkar: cincin (jari-jari tengah 1, lebar 0.24) + n kepala baut kecil di atasnya."""
+    out = [cincin(0.88, 1.12, 0.0, 0.08, 32)]
+    vb, fb = k_baut()
+    for i in range(n):
+        a = 2 * np.pi * (i + 0.5) / n
+        out.append((vb * 0.16 + [np.cos(a), np.sin(a), 0.08], fb))
+    return gabung(*out)
+
+
+def k_tutup_konektor():
+    """Konektor bulat: badan bergerigi (jari-jari 1, tinggi 1) + tutup berpinggul + mur pengunci."""
+    gerigi = np.array([[(1.0 if j % 2 == 0 else 0.9) * np.cos(t), (1.0 if j % 2 == 0 else 0.9) * np.sin(t)]
+                       for j, t in enumerate(np.linspace(0, 2 * np.pi, 24, endpoint=False))])
+    badan = prisma([poligon(1.05, 24), poligon(1.05, 24)], [0.0, 0.15])
+    cincin_g = prisma([gerigi, gerigi], [0.15, 0.6])
+    tutup = prisma([poligon(0.8, 24), poligon(0.8, 24), poligon(0.6, 24)], [0.6, 0.95, 1.0])
+    return gabung(badan, cincin_g, tutup)
+
+
+def k_klem():
+    """Klem kabel: pita melingkari kabel berjari-jari 1 (sumbu x) + kaki ke permukaan di bawah (-z)."""
+    pita = cincin(1.0, 1.25, -0.3, 0.3, 20)
+    pita = (pita[0][:, [2, 1, 0]], pita[1])                        # tukar x dan z: sumbu cincin ke x
+    pita = (pita[0], pita[1][:, ::-1]) if volume_bertanda(*pita) < 0 else pita
+    kaki = kotak(-0.3, 0.3, -0.9, 0.9, -1.45, -1.15)
+    sekrup = geser(prisma([poligon(0.18, 8)] * 2, [0.0, 0.12]), (0, 0.65, -1.15))
+    sekrup2 = geser(prisma([poligon(0.18, 8)] * 2, [0.0, 0.12]), (0, -0.65, -1.15))
+    return gabung(pita, kaki, sekrup, sekrup2)
+
+
+def k_engsel():
+    """Engsel: dua daun (tebal 0.1) berimpit di tabung (sumbu z, jari-jari 0.18, tinggi 1)."""
+    tabung_ = prisma([poligon(0.18, 12)] * 2, [0.0, 1.0])
+    daun1 = kotak(0.1, 0.9, -0.05, 0.05, 0.05, 0.45)
+    daun2 = kotak(-0.9, -0.1, -0.05, 0.05, 0.55, 0.95)
+    tutup = geser(prisma([poligon(0.2, 12)] * 2, [0.0, 0.06]), (0, 0, 1.0))
+    return gabung(tabung_, daun1, daun2, tutup)
+
+
+def cincin_poligon(luar: np.ndarray, dalam: np.ndarray, z0: float, z1: float):
+    """Cincin berpenampang poligon (luar, dalam: k x 2, urutan sama), sumbu z, tertutup, normal keluar."""
+    k = len(luar)
+    lap = [(luar, z0), (luar, z1), (dalam, z1), (dalam, z0)]
+    v = np.concatenate([np.column_stack([p, np.full(k, z)]) for p, z in lap])
+    f = []
+    for i in range(4):
+        a, b = i * k, ((i + 1) % 4) * k
+        for j in range(k):
+            j1 = (j + 1) % k
+            f += [(a + j, a + j1, b + j1), (a + j, b + j1, b + j)]
+    f = np.array(f)
+    if volume_bertanda(v, f) < 0:
+        f = f[:, ::-1]
+    return v, f
+
+
+def k_pita():
+    """Pita klem melingkari kabel berjari-jari 1 (sumbu x), lebar 0.5, dengan telinga baut di -y."""
+    pita = cincin(1.0, 1.18, -0.25, 0.25, 20)
+    pita = (pita[0][:, [2, 1, 0]], pita[1])
+    pita = (pita[0], pita[1][:, ::-1]) if volume_bertanda(*pita) < 0 else pita
+    telinga = kotak(-0.25, 0.25, -1.55, -1.1, -0.12, 0.12)
+    return gabung(pita, telinga)
+
+
+def k_segitiga():
+    """Piktogram peringatan (tanpa teks): bingkai segitiga + tanda seru dari kotak, tebal 1 (z), sisi ~2."""
+    luar = poligon(1.15, 3, np.pi / 2)
+    dalam = poligon(0.8, 3, np.pi / 2)
+    bingkai = cincin_poligon(luar, dalam, 0.0, 1.0)
+    batang_ = kotak(-0.07, 0.07, -0.12, 0.42, 0.0, 1.0)
+    titik = kotak(-0.07, 0.07, -0.33, -0.2, 0.0, 1.0)
+    return gabung(bingkai, batang_, titik)
+
+
+KECIL = {
+    'k_baut': k_baut,
+    'k_mur': k_mur,
+    'k_cincin_baut8': lambda: k_cincin_baut(8),
+    'k_cincin_baut6': lambda: k_cincin_baut(6),
+    'k_tutup_konektor': k_tutup_konektor,
+    'k_klem': k_klem,
+    'k_engsel': k_engsel,
+    'k_pita': k_pita,
+    'k_segitiga': k_segitiga,
+}
+
+
 BAGIAN = {
     'pangkal_kotak': pangkal_kotak,
     'turet_tiang': turet_tiang,
@@ -236,7 +393,7 @@ BAGIAN = {
 
 
 def semua() -> dict[str, bytes]:
-    return {nama: stl(*f(), nama) for nama, f in BAGIAN.items()}
+    return {nama: stl(*f(), nama) for nama, f in {**BAGIAN, **KECIL}.items()}
 
 
 def main(argv=None):

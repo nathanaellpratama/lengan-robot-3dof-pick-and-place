@@ -92,8 +92,16 @@ def urai_visual(sdf: str) -> list[dict]:
             sx, sy = (float(x) for x in g.findtext('plane/size').split())
             R = R @ _z_ke(n)
             jenis, uk = 'kotak', [sx, sy, SK.panjang(TEBAL_BIDANG)]
+        elif g.find('mesh') is not None:
+            uri = g.findtext('mesh/uri').strip()
+            sk = [float(x) for x in (g.findtext('mesh/scale') or '1 1 1').split()]
+            jenis, uk = 'mesh', sk
+            out.append(dict(nama=v.get('name'), jenis=jenis, pos=pose[:3], quat=_mat_ke_quat(R), ukuran=uk,
+                            rgba=rgba[:3] + [rgba[3] if len(rgba) > 3 else 1.0],
+                            uri=uri if '://' in uri else 'file://' + uri))
+            continue
         else:
-            continue                                   # mesh dsb.: tidak dipakai sel
+            continue
         out.append(dict(nama=v.get('name'), jenis=jenis, pos=pose[:3], quat=_mat_ke_quat(R), ukuran=uk,
                         rgba=rgba[:3] + [rgba[3] if len(rgba) > 3 else 1.0]))
     return out
@@ -131,7 +139,9 @@ def main():
         m.header.frame_id = 'world'
         m.ns = re.sub(r'[_0-9]+$', '', v['nama']) or 'sel'
         m.id, m.action = i, Marker.ADD
-        m.type = Marker.CUBE if v['jenis'] == 'kotak' else Marker.CYLINDER
+        m.type = {'kotak': Marker.CUBE, 'silinder': Marker.CYLINDER, 'mesh': Marker.MESH_RESOURCE}[v['jenis']]
+        if v['jenis'] == 'mesh':
+            m.mesh_resource = v['uri']
         # float(): konversi pesan ke C menghentikan proses bila kolom float64 berisi int
         m.pose.position.x, m.pose.position.y, m.pose.position.z = map(float, v['pos'])
         (m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z,

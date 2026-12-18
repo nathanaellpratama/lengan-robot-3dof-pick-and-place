@@ -79,7 +79,7 @@ def test_pangkal_dan_turet_dalam_kotak_lama(mesh):
 
 def test_normal_menghadap_keluar():
     # setiap bagian tertutup (loft bertutup): volume bertanda positif dan normal STL = arah lilitan segitiga
-    for nama, buat in BM.BAGIAN.items():
+    for nama, buat in {**BM.BAGIAN, **BM.KECIL}.items():
         v, f = buat()
         assert BM.volume_bertanda(v, f) > 0, nama
     for nama, data in BM.semua().items():
@@ -88,3 +88,12 @@ def test_normal_menghadap_keluar():
         c = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         ok = np.einsum('ij,ij->i', c, a['n'].astype(float)) >= 0
         assert ok.all(), nama
+
+
+def test_pustaka_kecil_hemat_segitiga():
+    # dipakai ulang di banyak <visual>: tiap mesh kecil <= 1000 segitiga, alas di z = 0 (kecuali klem/pita)
+    for nama, buat in BM.KECIL.items():
+        v, f = buat()
+        assert len(f) <= 1000, nama
+        if nama not in ('k_klem', 'k_pita'):          # berpusat di sumbu kabel
+            assert v[:, 2].min() == pytest.approx(0.0, abs=1e-12), nama

@@ -118,6 +118,19 @@ def bidang(nama, x, y, z, sx, sy, rgb, normal=(0, 0, 1), roll=0.0, yaw=0.0, **m)
             f'{material(rgb, **m)}</visual>')
 
 
+def path_mesh_kecil(jenis: str) -> str:
+    """Path absolut mesh pustaka kecil (lengan_description/meshes/<jenis>.stl, buat_mesh.py)."""
+    from ament_index_python.packages import get_package_share_directory
+    return f'{get_package_share_directory("lengan_description")}/meshes/{jenis}.stl'
+
+
+def mesh(nama, jenis, x, y, z, sx, sy, sz, rgb, roll=0.0, pitch=0.0, yaw=0.0, **m) -> str:
+    """Visual mesh pustaka kecil (satu berkas dipakai ulang), ukuran satuan dikali (sx, sy, sz) meter."""
+    return (f'<visual name="{nama}"><pose>{x!r} {y!r} {z!r} {roll!r} {pitch!r} {yaw!r}</pose>'
+            f'<geometry><mesh><uri>{path_mesh_kecil(jenis)}</uri><scale>{sx!r} {sy!r} {sz!r}</scale></mesh>'
+            f'</geometry>{material(rgb, **m)}</visual>')
+
+
 # --------------------------------------------------------------------------- kubus kardus (V2, A4)
 # Kubus tampak lebih besar (pass visual kedua, A4): HANYA visual; ukuran, massa, dan collision tetap.
 FAKTOR_KUBUS_VISUAL = 5 / 3      # lebar visual / sisi fisik (s = 4: 0.12 -> 0.20 m)
