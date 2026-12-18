@@ -32,6 +32,7 @@ setup(
         'konveyor = lengan_pnp.konveyor:main',
         'tahap8 = lengan_pnp.tahap8:main',
         'regresi_visual = lengan_pnp.regresi_visual:main',
+        'analisis_produksi = lengan_pnp.analisis_produksi:main',
         'foto_visual = lengan_pnp.foto_visual:main',
         'jejak_ujung = lengan_pnp.jejak_ujung:main',
         'sel_rviz = lengan_pnp.sel_rviz:main',

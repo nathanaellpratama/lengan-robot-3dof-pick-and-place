@@ -370,10 +370,23 @@ def main(argv=None):
     ap.add_argument('--kamera', default=KAMERA,
                     help='pose kamera awal --gui (nama tata_letak.POSE_KAMERA atau 6 angka skala 1)')
     ap.add_argument('--n', type=int, default=10)
+    # mode produksi kontinu (FASE 2, docs/produksi_rancangan.md); tanpa --terus tidak ada yang berubah
+    ap.add_argument('--terus', action='store_true', help='mode produksi kontinu (lihat produksi_jalan)')
+    ap.add_argument('--durasi', type=float, default=0.0, help='--terus: berhenti bersih setelah t detik simulasi')
+    ap.add_argument('--kecepatan', choices=['valid', 'demo'], default='valid', help='--terus: kecepatan')
+    ap.add_argument('--uji-gagal', choices=['', 'awal', 'geser'], default='', help='--terus: uji kegagalan')
+    ap.add_argument('--label', default='', help='--terus: nama folder hasil/produksi/<label>')
     ap.add_argument('--kontroler', nargs='*', default=['pid_nominal', 'pid_tinggi', 'fuzzy'])
     ap.add_argument('--massa', nargs='*', type=float, default=[SK.massa(0.1), SK.massa(0.2)])
     ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 89)))   # <= 101
     a = ap.parse_args(argv)
+    if a.terus:
+        from lengan_pnp import produksi_jalan as PJ
+        if a.massa == ap.get_default('massa'):
+            a.massa = [SK.massa(0.2)]               # ketahanan: 12.8 kg pada s = 4
+        if a.kontroler == ap.get_default('kontroler'):
+            a.kontroler = ['fuzzy']
+        return PJ.jalankan(a)
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     akar = SK.akar_hasil() / 'tahap7' / '7D'
     akar.mkdir(parents=True, exist_ok=True)

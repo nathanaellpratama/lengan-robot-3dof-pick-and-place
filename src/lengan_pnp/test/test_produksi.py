@@ -131,3 +131,22 @@ def test_sisip_coba_ulang_awalan_identik_dan_sisa_bergeser(r6):
     assert r2.traj.durasi == pytest.approx(r6.traj.durasi + delta)
     assert any(e.jenis == 'lekat' and e.objek == tr.kubus and e.t > t_batal for e in baru)
     assert r2.transfer[k + 1].t_tiba_ambil == pytest.approx(r6.transfer[k + 1].t_tiba_ambil + delta)
+
+
+def test_fk_banyak_sama_dengan_fk_dan_wilson():
+    from lengan_pnp import analisis_produksi as A
+    rng = np.random.default_rng(2026)
+    q = rng.uniform(-2, 2, (50, 3))
+    assert np.allclose(A.fk_banyak(q), np.array([K.fk(x) for x in q]), atol=1e-12)
+    lo, hi = A.wilson(100, 100)
+    assert hi == pytest.approx(1.0) and lo == pytest.approx(0.963, abs=1e-3)
+    lo, hi = A.wilson(30, 30)
+    assert lo == pytest.approx(0.886, abs=1e-3)
+
+
+def test_tanpa_terus_konveyor_tidak_memuat_produksi():
+    import subprocess
+    import sys
+    kode = ('import sys; from lengan_pnp import konveyor; '
+            'assert "lengan_pnp.produksi_jalan" not in sys.modules; assert "lengan_pnp.produksi" not in sys.modules')
+    subprocess.run([sys.executable, '-c', kode], check=True, timeout=120)

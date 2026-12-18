@@ -18,10 +18,23 @@
 //           kejadian 'gerak' mencatat waktu selesai dan sisa jarak (kolom jarak);
 //           pada langkah t_akhir kecepatan diperintah nol satu langkah, lalu perintah dilepas.
 //
+// Tambahan mode produksi (FASE 2; tidak dipakai mode lama, jadi mode lama tidak berubah):
+//   pindah    : teleport objek (pose world x, y, z, yaw; Model::SetWorldPoseCmd) bila tidak terlekat,
+//               untuk kolam kubus yang didaur ulang.
+//   cek_letak : catat jarak horizontal dan |dz| objek ke (x, y, z) harapan; berhasil bila
+//               <= tol_letak_xy dan <= tol_letak_z (deteksi gagal letak saat run).
+//   topik_perintah (opsional, gz-transport, gz.msgs.StringMsg; hanya bila parameter diberikan):
+//               "batal <t>"  : kejadian yang belum mulai dengan t_jadwal >= t dibatalkan;
+//               "tambah <jenis> <objek> <t> <t_akhir> <vx> <vy> <x> <y> <z> <yaw>" : kejadian baru.
+//               Perintah diterapkan di awal PreUpdate berikutnya dan dicatat (berhasil = 0 bila
+//               terlambat, yaitu waktu jadwal sudah lewat).
+//
 // Keluaran (teks, ditulis per baris): berkas kejadian (satu baris per kejadian beserta nilai
 // syaratnya) dan berkas pose (titik alat, orientasi link lengan, pose tiap objek setiap
 // `pose_setiap` langkah).
 #include <gz/msgs/Utility.hh>
+#include <gz/msgs/stringmsg.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/Joint.hh>
@@ -41,6 +54,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -59,6 +73,7 @@ struct Kejadian
   double t_akhir{0.0};   // gerak
   double vx{0.0}, vy{0.0};
   double x{0.0}, y{0.0};  // lekat: posisi horizontal harapan objek
+  double z{0.0}, yaw{0.0};  // pindah / cek_letak (mode produksi)
   bool selesai{false};
   bool aktif{false};      // gerak sedang berjalan
   bool henti{false};      // gerak: langkah perintah nol sudah dikirim
@@ -91,6 +106,11 @@ public:
     tol_geser_ = e->Get<double>("tol_geser", 1e-3).first;
     tol_miring_ = e->Get<double>("tol_miring", 0.0174533).first;
     pose_setiap_ = e->Get<int>("pose_setiap", 1).first;
+    tol_letak_xy_ = e->Get<double>("tol_letak_xy", INFINITY).first;
+    tol_letak_z_ = e->Get<double>("tol_letak_z", INFINITY).first;
+    auto topik = e->Get<std::string>("topik_perintah", "").first;
+    if (!topik.empty())
+      node_.Subscribe(topik, &GripperTerjadwal::terima_perintah, this);
     std::istringstream ss(e->Get<std::string>("sendi", "joint1 joint2 joint3").first);
     for (std::string s; ss >> s;) nama_sendi_.push_back(s);
     for (auto o = e->FindElement("objek"); o; o = o->GetNextElement("objek"))
@@ -105,6 +125,8 @@ public:
       kj.vy = k->Get<double>("vy", 0.0).first;
       kj.x = k->Get<double>("x", 0.0).first;
       kj.y = k->Get<double>("y", 0.0).first;
+      kj.z = k->Get<double>("z", 0.0).first;
+      kj.yaw = k->Get<double>("yaw", 0.0).first;
       kejadian_.push_back(kj);
     }
     // urutan stabil: waktu, lalu urutan di SDF
@@ -134,6 +156,7 @@ public:
     const double t = std::chrono::duration<double>(_info.simTime).count();
     const double dt = std::chrono::duration<double>(_info.dt).count();
     if (!siap(_ecm)) return;
+    terapkan_perintah(t, _info.iterations);
     for (auto &k : kejadian_) {
       if (k.selesai) continue;
       if (k.jenis == "gerak") { gerak(k, t, dt, _ecm); continue; }
@@ -141,12 +164,83 @@ public:
       k.selesai = true;
       if (k.jenis == "lekat") lekat(k, t, _info.iterations, _ecm);
       else if (k.jenis == "lepas") lepas(k, t, _info.iterations, _ecm);
+      else if (k.jenis == "pindah") pindah(k, t, _info.iterations, _ecm);
+      else if (k.jenis == "cek_letak") cek_letak(k, t, _info.iterations, _ecm);
     }
     if (f_pose_.is_open() && (_info.iterations % static_cast<uint64_t>(pose_setiap_) == 0))
       tulis_pose(t, _info.iterations, _ecm);
   }
 
 private:
+  // ---------------------------------------------------------------- mode produksi
+  void terima_perintah(const gz::msgs::StringMsg &m)
+  {
+    std::lock_guard<std::mutex> kunci(mutex_);
+    antrian_.push_back(m.data());
+  }
+
+  void terapkan_perintah(double t, uint64_t it)
+  {
+    std::vector<std::string> daftar;
+    {
+      std::lock_guard<std::mutex> kunci(mutex_);
+      daftar.swap(antrian_);
+    }
+    bool tambah_ada = false;
+    for (auto &baris : daftar) {
+      std::istringstream ss(baris);
+      std::string perintah;
+      ss >> perintah;
+      if (perintah == "batal") {
+        double tb = NAN;
+        ss >> tb;
+        int n = 0;
+        for (auto &k : kejadian_)
+          if (!k.selesai && !k.aktif && k.t >= tb - 1e-9) { k.selesai = true; ++n; }
+        if (f_kejadian_.is_open())
+          f_kejadian_ << "batal,-," << tb << "," << t << "," << it << "," << (tb >= t ? 1 : 0) << "," << n
+                      << ",nan,nan,nan" << std::endl;
+      } else if (perintah == "tambah") {
+        Kejadian kj;
+        ss >> kj.jenis >> kj.objek >> kj.t >> kj.t_akhir >> kj.vx >> kj.vy >> kj.x >> kj.y >> kj.z >> kj.yaw;
+        bool ok = !ss.fail() && objek_.count(kj.objek) && kj.t >= t;
+        if (!ss.fail()) { kejadian_.push_back(kj); tambah_ada = true; }
+        if (f_kejadian_.is_open())
+          f_kejadian_ << "tambah_" << kj.jenis << "," << kj.objek << "," << kj.t << "," << t << "," << it << ","
+                      << (ok ? 1 : 0) << ",nan,nan,nan,nan" << std::endl;
+      }
+    }
+    if (tambah_ada)
+      std::stable_sort(kejadian_.begin(), kejadian_.end(),
+                       [](const Kejadian &a, const Kejadian &b) { return a.t < b.t; });
+  }
+
+  void pindah(Kejadian &k, double t, uint64_t it, EntityComponentManager &_ecm)
+  {
+    auto it_o = objek_.find(k.objek);
+    bool ok = it_o != objek_.end() && it_o->second.sendi == kNullEntity;
+    if (ok) {
+      gz::sim::Model(it_o->second.model)
+          .SetWorldPoseCmd(_ecm, gz::math::Pose3d(k.x, k.y, k.z, 0.0, 0.0, k.yaw));
+      _ecm.RemoveComponent<gz::sim::components::LinearVelocityCmd>(it_o->second.model);
+      _ecm.RemoveComponent<gz::sim::components::AngularVelocityCmd>(it_o->second.model);
+    }
+    catat(k, t, it, ok, NAN, NAN, NAN, NAN);
+  }
+
+  void cek_letak(Kejadian &k, double t, uint64_t it, EntityComponentManager &_ecm)
+  {
+    auto it_o = objek_.find(k.objek);
+    if (it_o == objek_.end()) { catat(k, t, it, false, NAN, NAN, NAN, NAN); return; }
+    auto po = gz::sim::worldPose(it_o->second.link, _ecm);
+    double xy = std::hypot(po.Pos().X() - k.x, po.Pos().Y() - k.y);
+    double dz = std::abs(po.Pos().Z() - k.z);
+    auto sumbu_z = po.Rot().RotateVector(gz::math::Vector3d::UnitZ);
+    double miring = std::acos(std::clamp(sumbu_z.Z(), -1.0, 1.0));
+    bool ok = it_o->second.sendi == kNullEntity && xy <= tol_letak_xy_ && dz <= tol_letak_z_;
+    catat(k, t, it, ok, xy, NAN, dz, miring);
+  }
+
   bool siap(EntityComponentManager &_ecm)
   {
     if (link_lengan_ != kNullEntity && objek_.size() == nama_objek_.size()) return true;
@@ -298,6 +392,10 @@ private:
   gz::math::Vector3d titik_alat_;
   double tinggi_{0}, tol_jarak_{0}, tol_qd_{0}, tol_geser_{0}, tol_miring_{0};
   int pose_setiap_{1};
+  double tol_letak_xy_{INFINITY}, tol_letak_z_{INFINITY};
+  gz::transport::Node node_;
+  std::mutex mutex_;
+  std::vector<std::string> antrian_;
   std::vector<std::string> nama_sendi_, nama_objek_;
   std::vector<Kejadian> kejadian_;
   Entity link_lengan_{kNullEntity};

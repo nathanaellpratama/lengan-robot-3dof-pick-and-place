@@ -292,6 +292,10 @@ def main(argv=None):
     ap.add_argument('--satu', nargs=2, metavar=('KONTROLER', 'FOLDER'), help='internal: satu run E1')
     ap.add_argument('--satu-tampilan', nargs=2, metavar=('MODE', 'FOLDER'), help='internal')
     ap.add_argument('--satu-konveyor', nargs=3, metavar=('KONTROLER', 'MASSA', 'FOLDER'), help='internal')
+    ap.add_argument('--konveyor-kecil', action='store_true',
+                    help='mode produksi: satu run konveyor lama n = 2 (fuzzy, 12.8 kg) vs baseline konveyor_kecil')
+    ap.add_argument('--konveyor-kecil-baseline', action='store_true', help='rekam baseline --konveyor-kecil')
+    ap.add_argument('--satu-konveyor-n', type=int, default=10, help='internal')
     a = ap.parse_args(argv)
     rc = 0
     if a.satu:
@@ -310,8 +314,24 @@ def main(argv=None):
         (akar() / a.label / 'rtf_tampilan.json').write_text(json.dumps(out, indent=1))
         print('RTF tampilan:', json.dumps(out))
     if a.satu_konveyor:
-        jalankan_konveyor(a.satu_konveyor[0], float(a.satu_konveyor[1]), Path(a.satu_konveyor[2]))
+        jalankan_konveyor(a.satu_konveyor[0], float(a.satu_konveyor[1]), Path(a.satu_konveyor[2]),
+                          a.satu_konveyor_n)
         return 0
+    if a.konveyor_kecil or a.konveyor_kecil_baseline:
+        # FASE 2 (produksi): uji mode konveyor lama dengan n kecil setelah setiap langkah
+        from lengan_kinematika import skala as SK
+        label = 'konveyor_kecil_baseline' if a.konveyor_kecil_baseline else a.label
+        f = akar() / label / 'konveyor_kecil'
+        m = SK.massa(0.2)
+        kode = _paralel([(['--satu-konveyor', 'fuzzy', repr(m), str(f), '--satu-konveyor-n', '2'], 78)], 1200)[0]
+        h = json.loads((f / 'analisis.json').read_text()) if (f / 'analisis.json').exists() else {}
+        out = {'kode_keluar': kode, 'n_berhasil': h.get('n_berhasil'), 'berhasil_semua': h.get('berhasil_semua')}
+        if a.konveyor_kecil:
+            out['banding_baseline'] = banding_run(f, akar() / 'konveyor_kecil_baseline' / 'konveyor_kecil')
+            out['identik'] = out['banding_baseline']['identik']
+            rc |= not out['identik']
+        (akar() / label / 'konveyor_kecil.json').write_text(json.dumps(out, indent=1))
+        print('konveyor kecil:', json.dumps({k: v for k, v in out.items() if k != 'banding_baseline'}))
     if a.model_baseline or a.model:
         t0 = time.time()
         s = sidik_model()
