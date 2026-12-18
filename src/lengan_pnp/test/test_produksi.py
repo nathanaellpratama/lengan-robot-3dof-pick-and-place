@@ -150,3 +150,13 @@ def test_tanpa_terus_konveyor_tidak_memuat_produksi():
     kode = ('import sys; from lengan_pnp import konveyor; '
             'assert "lengan_pnp.produksi_jalan" not in sys.modules; assert "lengan_pnp.produksi" not in sys.modules')
     subprocess.run([sys.executable, '-c', kode], check=True, timeout=120)
+
+
+def test_segmen_pulang_unik_empat_pose_dan_semua_titik_potong_tanpa_objek(r6):
+    from lengan_pnp import produksi_jalan as PJ
+    seg = PJ.segmen_pulang_unik(r6)
+    assert len(seg) == 4                                     # atas dua stasiun ambil + dua stasiun letak
+    assert all(np.allclose(s.q1, S.HOME) and not s.bawa for s in seg)
+    for p in r6.potong:                                      # titik potong: lengan tidak membawa objek
+        sebelum = r6.segmen[p.i_seg - 1]
+        assert not sebelum.bawa or sebelum.label.startswith('naik_letak')

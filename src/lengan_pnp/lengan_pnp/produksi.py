@@ -355,16 +355,24 @@ def cek_urutan_kolam(r: RencanaProduksi) -> list[str]:
     return pel
 
 
+def _periksa_faktor(arg) -> dict:
+    n, massa, f = arg
+    h = periksa_rencana(buat(n, massa, f), cek_percepatan=True)
+    return {'faktor': f, **h}
+
+
 def faktor_demo(n: int = 4, massa: float = SK.massa(0.2), mulai: float = 1.5) -> tuple[float, dict]:
-    """Faktor demo terbesar <= mulai (langkah 0.05) yang lulus semua pemeriksaan pada 12.8 kg + gripper,
-    termasuk batas percepatan beku R4. Mengembalikan (faktor, hasil periksa)."""
-    f = mulai
-    while f >= 1.0 - 1e-9:
-        h = periksa_rencana(buat(n, massa, round(f, 2)), cek_percepatan=True)
-        if h['aman']:
-            return round(f, 2), h
-        f -= 0.05
-    return 1.0, periksa_rencana(buat(n, massa, 1.0), cek_percepatan=True)
+    """Faktor demo terbesar <= mulai (langkah 0.05, turun sampai 1.0) yang lulus semua pemeriksaan pada
+    12.8 kg + gripper, termasuk batas percepatan beku R4. Semua kandidat diperiksa paralel; hasilnya sama
+    dengan menurunkan f satu per satu (diambil kandidat lulus terbesar). Mengembalikan (faktor, hasil)."""
+    from multiprocessing import get_context
+    kandidat = [round(mulai - 0.05 * i, 2) for i in range(int(round((mulai - 1.0) / 0.05)) + 1)]
+    with get_context('spawn').Pool(min(len(kandidat), 12)) as pool:
+        hasil = pool.map(_periksa_faktor, [(n, massa, f) for f in kandidat])
+    lulus = [h for h in hasil if h['aman']]
+    pilih = max(lulus, key=lambda h: h['faktor']) if lulus else next(h for h in hasil if h['faktor'] == 1.0)
+    pilih['kandidat'] = {h['faktor']: (h['aman'], h['pelanggaran'][:3]) for h in hasil}
+    return (pilih['faktor'] if lulus else 1.0), pilih
 
 
 def ringkas(r: RencanaProduksi) -> dict:

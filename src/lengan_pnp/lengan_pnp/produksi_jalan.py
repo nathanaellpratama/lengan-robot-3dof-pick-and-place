@@ -35,7 +35,6 @@ from lengan_pnp import antar_misi as AM
 from lengan_pnp import misi as MI
 from lengan_pnp import produksi as P
 
-TOPIK_PERINTAH = '/lengan_gripper/perintah'
 MARGIN_POTONG = 1.0            # s (waktu simulasi) minimum dari sekarang ke titik potong
 LABEL_DEMO = 'demo, tidak tervalidasi untuk laporan'
 NK = len(M.KOLOM)
@@ -54,7 +53,7 @@ def sdf_produksi(r: P.RencanaProduksi, folder: Path, nama_run: str, pose_setiap:
               f'<tol_jarak>{MI.TOL_JARAK!r}</tol_jarak><tol_qd>{MI.TOL_QD!r}</tol_qd>'
               f'<tol_geser>{MI.TOL_GESER!r}</tol_geser><tol_miring>{MI.TOL_MIRING!r}</tol_miring>'
               f'<tol_letak_xy>{KR.K5_XY!r}</tol_letak_xy><tol_letak_z>{KR.K5_Z!r}</tol_letak_z>'
-              f'<topik_perintah>{TOPIK_PERINTAH}</topik_perintah>'
+              f'<berkas_perintah>{folder / (nama_run + "_perintah.txt")}</berkas_perintah>'
               f'<pose_setiap>{pose_setiap}</pose_setiap>'
               f'<berkas_kejadian>{folder / (nama_run + "_kejadian.csv")}</berkas_kejadian>'
               f'<berkas_pose>{folder / (nama_run + "_pose.csv")}</berkas_pose>'
@@ -102,6 +101,16 @@ def sisip_coba_ulang(r: P.RencanaProduksi, k: int) -> tuple[P.RencanaProduksi, f
         [P.Potong(p.t + delta, p.i_seg + 3, p.q, p.label) for p in r.potong if p.t >= tr.t_naik_ambil]
     r2.t_akhir_ref = r.t_akhir_ref + delta
     return r2, delta, baru + [lek], t_batal
+
+
+def segmen_pulang_unik(r: P.RencanaProduksi) -> list:
+    """Segmen ke HOME dari setiap pose titik potong yang berbeda (4 pose: atas stasiun ambil/letak).
+    Diperiksa sebelum run (X12), sehingga berhenti bersih tidak memeriksa apa pun saat run."""
+    unik = {}
+    for p in r.potong:
+        sg = AM.gerak(p.q, S.HOME, faktor=r.faktor, label='ke_home_potong')
+        unik.setdefault(sg.kunci(), sg)
+    return list(unik.values())
 
 
 def potong_ke_home(r: P.RencanaProduksi, t_sekarang: float, pemeriksa=None):
@@ -168,30 +177,20 @@ class PerekamAlir:
 
 
 class Perintah:
-    """Penerbit gz-transport ke plugin G2 (partisi Gazebo run ini). Pesan diterapkan plugin di awal langkah
-    fisika berikutnya dan dicatat di berkas kejadian (batal / tambah_<jenis>)."""
+    """Perintah ke plugin G2 lewat berkas teks (parameter `berkas_perintah`): satu baris per perintah,
+    dibaca plugin tiap 10 langkah fisika, diterapkan di awal langkah itu dan dicatat di berkas kejadian
+    (batal / tambah_<jenis>). Keputusan X11: menggantikan topik gz-transport (pesan tidak tercatat di
+    uji berhenti bersih pertama)."""
 
-    def __init__(self, partisi: str):
-        os.environ['GZ_PARTITION'] = partisi
-        from gz.transport13 import Node
-        from gz.msgs10.stringmsg_pb2 import StringMsg
-        self.StringMsg = StringMsg
-        self.node = Node()
-        self.pub = self.node.advertise(TOPIK_PERINTAH, StringMsg)
-
-    def siap(self) -> bool:
-        return self.pub.has_connections()
+    def __init__(self, berkas: Path):
+        self.berkas = berkas
+        berkas.write_text('')
 
     def kirim(self, teks: list[str]):
-        t0 = time.time()
-        while not self.pub.has_connections():
-            if time.time() - t0 > 10:
-                raise RuntimeError('plugin G2 tidak berlangganan topik perintah')
-            time.sleep(0.01)
-        for baris in teks:
-            m = self.StringMsg()
-            m.data = baris
-            self.pub.publish(m)
+        with self.berkas.open('a') as f:
+            f.write(''.join(b + '\n' for b in teks))
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def rss_gz(pgid: int) -> float:
@@ -219,12 +218,18 @@ def jalankan(a) -> int:
     label = a.label or f'{kontroler}_{massa:g}_n{a.n}' + ('' if faktor == 1.0 else f'_demo{faktor:g}')
     folder = SK.akar_hasil() / 'produksi' / label
     folder.mkdir(parents=True, exist_ok=True)
-    for f in folder.glob('run1*'):
+    for f in list(folder.glob('run1*')) + list(folder.glob('foto/*.png')):
         f.unlink()
     r = P.buat(a.n, massa, faktor, a.uji_gagal)
     pm = AM.Pemeriksa(massa + P.GR.massa_total(), a.kecepatan == 'demo')
     print(f'Memeriksa rencana {a.n} transfer ({len(r.segmen)} segmen) ...', flush=True)
     h = P.periksa_rencana(r, cek_percepatan=a.kecepatan == 'demo', pemeriksa=pm)
+    for sg in segmen_pulang_unik(r):
+        hp = pm(sg)
+        if not hp.aman:
+            h['aman'] = False
+            h['pelanggaran'].append(f'ke_home_potong: {hp.pelanggaran}')
+    h['segmen_unik'] = len(pm.cache)
     info = {'label': label, 'kontroler': kontroler, 'massa': massa, 'n': a.n, 'durasi': a.durasi,
             'kecepatan': a.kecepatan, 'faktor': faktor, 'uji_gagal': a.uji_gagal,
             'catatan': LABEL_DEMO if a.kecepatan == 'demo' else 'valid',
@@ -245,6 +250,8 @@ def jalankan(a) -> int:
     fp = folder / 'param_kontroler.yaml'
     fp.write_text(yaml.safe_dump({J.NAMA_KONTROLER: {'ros__parameters': MI.param_kontroler(kontroler)}}))
     foto = str(folder / 'foto') if a.foto else ''
+    if foto:
+        (folder / 'foto').mkdir(exist_ok=True)
     Gz = MI.kelas_gazebo(ft, foto, 'true', a.kamera if (a.gui or a.foto) else '')
     rek = PerekamAlir(folder / f'{nama_run}_log.f64')
     henti = {'minta': None}
@@ -257,7 +264,7 @@ def jalankan(a) -> int:
             raise KeyboardInterrupt
     lama = signal.signal(signal.SIGINT, sigint)
     gz = Gz(fp, folder / f'{nama_run}_launch.log', a.gui, 0.0)
-    perintah = None
+    perintah = Perintah(folder / f'{nama_run}_perintah.txt')
     f_kj = folder / f'{nama_run}_kejadian.csv'
     f_rtf = open(folder / 'rtf.csv', 'w', newline='')
     w_rtf = csv.writer(f_rtf)
@@ -265,7 +272,8 @@ def jalankan(a) -> int:
     f_sik = open(folder / 'siklus_runtime.csv', 'w', newline='')
     w_sik = csv.writer(f_sik)
     w_sik.writerow(['k', 'kubus', 'dari', 'ke', 't_mulai', 't_selesai', 'waktu_siklus_s', 'lekat', 'coba_ulang',
-                    'cek_letak', 'rtf_siklus', 'dinding_s'])
+                    'cek_letak', 'rtf_siklus', 'dinding_s', 'status'])
+    ditulis = set()
     status = {'kode': 0, 'peristiwa': [], 'coba_ulang': {}, 'gagal_ambil': [], 'gagal_letak': [],
               'potong': None, 'terlambat': []}
     try:
@@ -273,9 +281,6 @@ def jalankan(a) -> int:
             raise RuntimeError('kontroler tidak aktif dalam 180 s')
         if not rek_tunggu(rek, lambda: rek.pub.get_subscription_count() > 0, 30):
             raise RuntimeError('subscriber trajektori kontroler tidak ditemukan')
-        perintah = Perintah(gz_partisi(gz))
-        if not rek_tunggu(rek, perintah.siap, 30):
-            raise RuntimeError('plugin G2 tidak berlangganan topik perintah')
         t_kirim = rek.t
         rek.kirim(r.traj, S.T_MULAI)
         status['t_kirim'] = t_kirim
@@ -316,8 +321,19 @@ def jalankan(a) -> int:
                         if k is not None and k not in status['coba_ulang'] and henti['minta'] is None:
                             tr = r.transfer[k]
                             if rek.t < tr.t_naik_ambil - 0.3:
+                                r_lama = r
                                 r, delta, baru, t_batal = sisip_coba_ulang(r, k)
-                                h2 = [pm(s) for s in r.segmen[tr.i_seg_naik_ambil:tr.i_seg_naik_ambil + 3]]
+                                n_cache = len(pm.cache)
+                                rel = AM.rel_objek(AM.q_stasiun(tr.masuk, False), P.KV.stasiun(tr.masuk))
+                                h2 = [pm(s, rel if s.bawa else None)
+                                      for s in r.segmen[tr.i_seg_naik_ambil:tr.i_seg_naik_ambil + 3]]
+                                if len(pm.cache) != n_cache:
+                                    status['peristiwa'].append('segmen coba ulang diperiksa saat run')
+                                rek.spin(0.02)
+                                if rek.t >= tr.t_naik_ambil - 0.2:
+                                    r = r_lama
+                                    henti['minta'] = f'coba ulang transfer {k} terlambat dikirim'
+                                    continue
                                 if not all(x.aman for x in h2):
                                     henti['minta'] = f'coba ulang transfer {k} tidak aman'
                                     continue
@@ -340,10 +356,17 @@ def jalankan(a) -> int:
             if a.durasi and henti['minta'] is None and rek.t >= S.T_MULAI + a.durasi:
                 henti['minta'] = f'durasi {a.durasi} s tercapai'
             if henti['minta'] is not None and status['potong'] is None:
+                rek.spin(0.05)                    # t log terbaru sebelum memilih titik potong
+                n_cache = len(pm.cache)
                 r2, p = potong_ke_home(r, rek.t + MI.OFFSET_T, pm)
+                if len(pm.cache) != n_cache:
+                    status['peristiwa'].append('segmen pulang diperiksa saat run (tidak di cache)')
                 if r2 is None:
                     print('tidak ada titik potong yang aman: rencana dijalankan sampai selesai', flush=True)
                     status['potong'] = {'alasan': henti['minta'], 'titik': None}
+                elif rek.t >= p.t - 0.2:
+                    status['potong'] = {'alasan': henti['minta'], 'titik': None, 'terlambat': True}
+                    status['peristiwa'].append(f'titik potong {p.label} sudah terlalu dekat saat dikirim')
                 else:
                     rek.kirim(r2.traj, S.T_MULAI)
                     perintah.kirim([f'batal {p.t + MI.OFFSET_T - 1e-6!r}'])
@@ -367,7 +390,9 @@ def jalankan(a) -> int:
                 w_sik.writerow([tr.k, tr.kubus, tr.masuk, tr.keluar, round(ts0, 3), round(tr.t_naik_letak, 3),
                                 round(tr.t_naik_letak - ts0, 3), int(bool(lek) and lek[-1][3]),
                                 int(tr.k in status['coba_ulang']), int(bool(cek) and cek[-1][3]),
-                                round((tr.t_naik_letak - ts0) / max(now - d0, 1e-9), 4), round(now - t_dinding0, 1)])
+                                round((tr.t_naik_letak - ts0) / max(now - d0, 1e-9), 4), round(now - t_dinding0, 1),
+                                'selesai'])
+                ditulis.add(tr.k)
                 f_sik.flush()
                 if status['potong'] and tr.t_naik_letak >= status['potong'].get('t_potong', np.inf) - 1e-9:
                     k_tulis = len(r.transfer)
@@ -386,6 +411,17 @@ def jalankan(a) -> int:
         print('GALAT:', e, flush=True)
     finally:
         signal.signal(signal.SIGINT, lama)
+        # transfer yang sudah mulai tetapi dipotong (berhenti bersih): tetap dicatat sebagai dibatalkan
+        t_c = (status.get('potong') or {}).get('t_potong')
+        if t_c is not None:
+            kj = baca_kj(f_kj)
+            for tr in r.transfer:
+                if tr.k not in ditulis and tr.t_mulai_siklus < t_c - 1e-9 < tr.t_naik_letak:
+                    lek = [x for x in kj if x[0] == 'lekat' and x[1] == tr.kubus
+                           and tr.t_mulai_siklus <= x[2] - MI.OFFSET_T <= tr.t_naik_ambil]
+                    w_sik.writerow([tr.k, tr.kubus, tr.masuk, tr.keluar, round(tr.t_mulai_siklus, 3), 'nan', 'nan',
+                                    int(bool(lek) and lek[-1][3]), int(tr.k in status['coba_ulang']), 0, 'nan',
+                                    round(time.time() - t_dinding0, 1), 'dibatalkan'])
         f_rtf.close()
         f_sik.close()
         gz.tutup()
@@ -412,18 +448,6 @@ def rek_tunggu(rek, syarat, batas):
             return False
         rek.spin(0.05)
     return True
-
-
-def gz_partisi(gz) -> str:
-    """GZ_PARTITION proses launch (diatur kelas_gazebo di environment proses anak)."""
-    try:
-        env = Path(f'/proc/{gz.p.pid}/environ').read_bytes().split(b'\0')
-        for e in env:
-            if e.startswith(b'GZ_PARTITION='):
-                return e.split(b'=', 1)[1].decode()
-    except OSError:
-        pass
-    return os.environ.get('GZ_PARTITION', '')
 
 
 def baca_kj(f: Path) -> list:

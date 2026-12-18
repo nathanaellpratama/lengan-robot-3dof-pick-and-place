@@ -23,6 +23,8 @@
 //               untuk kolam kubus yang didaur ulang.
 //   cek_letak : catat jarak horizontal dan |dz| objek ke (x, y, z) harapan; berhasil bila
 //               <= tol_letak_xy dan <= tol_letak_z (deteksi gagal letak saat run).
+//   berkas_perintah (opsional; hanya bila parameter diberikan): berkas teks yang ditambah runner, dibaca
+//               tiap 10 langkah (baris lengkap saja), isi sama dengan topik di bawah.
 //   topik_perintah (opsional, gz-transport, gz.msgs.StringMsg; hanya bila parameter diberikan):
 //               "batal <t>"  : kejadian yang belum mulai dengan t_jadwal >= t dibatalkan;
 //               "tambah <jenis> <objek> <t> <t_akhir> <vx> <vy> <x> <y> <z> <yaw>" : kejadian baru.
@@ -108,6 +110,7 @@ public:
     pose_setiap_ = e->Get<int>("pose_setiap", 1).first;
     tol_letak_xy_ = e->Get<double>("tol_letak_xy", INFINITY).first;
     tol_letak_z_ = e->Get<double>("tol_letak_z", INFINITY).first;
+    berkas_perintah_ = e->Get<std::string>("berkas_perintah", "").first;
     auto topik = e->Get<std::string>("topik_perintah", "").first;
     if (!topik.empty())
       node_.Subscribe(topik, &GripperTerjadwal::terima_perintah, this);
@@ -156,6 +159,7 @@ public:
     const double t = std::chrono::duration<double>(_info.simTime).count();
     const double dt = std::chrono::duration<double>(_info.dt).count();
     if (!siap(_ecm)) return;
+    if (!berkas_perintah_.empty() && _info.iterations % 10 == 0) baca_berkas_perintah();
     terapkan_perintah(t, _info.iterations);
     for (auto &k : kejadian_) {
       if (k.selesai) continue;
@@ -177,6 +181,26 @@ private:
   {
     std::lock_guard<std::mutex> kunci(mutex_);
     antrian_.push_back(m.data());
+  }
+
+  void baca_berkas_perintah()
+  {
+    if (!f_perintah_.is_open()) {
+      f_perintah_.open(berkas_perintah_);
+      if (!f_perintah_.is_open()) return;
+    }
+    std::string baris;
+    while (true) {
+      std::streampos pos = f_perintah_.tellg();
+      if (!std::getline(f_perintah_, baris) || f_perintah_.eof()) {
+        // akhir berkas atau baris belum lengkap (tanpa '\n'): kembali ke awal baris, coba lagi nanti
+        f_perintah_.clear();
+        f_perintah_.seekg(pos);
+        break;
+      }
+      std::lock_guard<std::mutex> kunci(mutex_);
+      antrian_.push_back(baris);
+    }
   }
 
   void terapkan_perintah(double t, uint64_t it)
@@ -394,6 +418,8 @@ private:
   int pose_setiap_{1};
   double tol_letak_xy_{INFINITY}, tol_letak_z_{INFINITY};
   gz::transport::Node node_;
+  std::string berkas_perintah_;
+  std::ifstream f_perintah_;
   std::mutex mutex_;
   std::vector<std::string> antrian_;
   std::vector<std::string> nama_sendi_, nama_objek_;

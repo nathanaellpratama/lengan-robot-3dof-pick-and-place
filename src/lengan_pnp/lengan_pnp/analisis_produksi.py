@@ -156,8 +156,18 @@ def analisis(folder: Path, proses: int = 8) -> dict:
         if sg['label'].startswith('turun_ambil_'):
             t_turun.setdefault(int(sg['label'].rsplit('_', 1)[1]), t_c)
         t_c += sg['durasi']
+    dibatalkan = []
     for tr in tr_all:
         if t_potong is not None and tr['t_naik_letak'] > t_potong + 1e-9:
+            if tr['t_mulai_siklus'] < t_potong - 1e-9:
+                # transfer yang sudah mulai lalu dipotong berhenti bersih: dicatat, tidak berhasil
+                nm = tr['kubus']
+                lek = [(i, x) for i, x in enumerate(kj) if x['jenis'] == 'lekat' and x['objek'] == nm
+                       and tr['t_mulai_siklus'] + off <= x['t_jadwal'] <= tr['t_naik_ambil'] + off]
+                dipetakan |= {i for i, _ in lek}
+                dibatalkan.append({'k': tr['k'], 'kubus': nm, 'dari': tr['masuk'], 'ke': tr['keluar'],
+                                   'lekat_percobaan': len(lek), 'lekat_gagal': sum(not x['berhasil'] for _, x in lek),
+                                   'K2': bool(lek and lek[-1][1]['berhasil']), 'status': 'dibatalkan'})
             break
         if tr['t_naik_letak'] + 0.1 > t_akhir_log:
             break
@@ -248,8 +258,11 @@ def analisis(folder: Path, proses: int = 8) -> dict:
     tak_terpetakan = [x for i, x in enumerate(kj) if x['jenis'] in ('lekat', 'lepas', 'cek_letak')
                       and i not in dipetakan]
     rt = list(csv.DictReader((folder / 'siklus_runtime.csv').open()))
-    gagal_rt = sum(int(r['coba_ulang']) + (1 - int(r['lekat'])) + (1 - int(r['cek_letak'])) for r in rt)
-    gagal_rt_dapat = sum(s['lekat_gagal'] + (not s['cek_letak']) for s in baris[:len(rt)])
+    gagal_rt = sum(int(r['coba_ulang']) + (1 - int(r['lekat']))
+                   + ((1 - int(r['cek_letak'])) if r.get('status', 'selesai') == 'selesai' else 0) for r in rt)
+    gagal_rt_dapat = sum(s['lekat_gagal'] + (not s['cek_letak']) for s in baris) + \
+        sum(s['lekat_gagal'] for s in dibatalkan)
+    out['dibatalkan'] = dibatalkan
     # kejadian terpetakan sesudah potong/selesai (mis. lekat transfer berikutnya sebelum potong) dihitung
     # terpisah: tidak ada transfer di CSV untuknya
     out['b'] = {'gagal_plugin': len(gagal_plugin), 'gagal_tercatat_runtime': gagal_rt,
@@ -258,7 +271,10 @@ def analisis(folder: Path, proses: int = 8) -> dict:
                 'contoh_tanpa_transfer': [f"{x['jenis']} {x['objek']} {x['t_jadwal']:.3f}" for x in tak_terpetakan[:5]],
                 'jatuh': int(sum(s['jatuh'] for s in baris)),
                 'batal_tambah_terlambat': len(st.get('terlambat', []))}
+    out['b']['baris_runtime'] = len(rt)
+    out['b']['baris_analisis'] = len(baris) + len(dibatalkan)
     out['b']['lulus'] = bool(len(gagal_plugin) == gagal_rt == gagal_rt_dapat and not tak_terpetakan
+                             and len(rt) == len(baris) + len(dibatalkan)
                              and out['b']['jatuh'] == 0 and not st.get('terlambat'))
     out['c'] = {'semua_transfer_lulus': bool(n_selesai > 0 and out['n_berhasil'] == n_selesai),
                 'K6': k6['lulus'], 'K7': out['K7']}
@@ -296,6 +312,30 @@ def analisis(folder: Path, proses: int = 8) -> dict:
                 'rss_rasio': rtf.get('rss_rasio')}
     out['f']['lulus'] = bool(len(kubus) == 8 and lek_akhir == 0 and out['f']['baris_pose_lengkap']
                              and rtf.get('rss_rasio') is not None and rtf['rss_rasio'] <= 1.25)
+    # ---------------------------------------------------------------- berhenti bersih (bila ada potong)
+    pt = st.get('potong')
+    if pt and pt.get('t_potong') is not None:
+        tc = pt['t_potong'] + off
+        mulai_sesudah = [x for x in kj if x['jenis'] in ('lekat', 'lepas', 'pindah', 'cek_letak')
+                         and x['t_sim'] > tc + 1e-6]
+        gerak_sesudah = [x for x in kj if x['jenis'] == 'gerak' and x['t_jadwal'] > tc + 1e-6]
+        batal = [x for x in kj if x['jenis'] == 'batal' and abs(x['t_jadwal'] - (tc - 1e-6)) < 1e-6]
+        # referensi terekam setelah t_c sama dengan rencana potong (awalan + ke HOME)
+        traj = AM.gabung([AM.Segmen(np.array(sg['q0']), np.array(sg['q1']), sg['durasi'], sg['jenis'], sg['label'],
+                                    sg['bawa']) for sg in ra['segmen']])
+        w = (t >= pt['t_potong']) & (t <= t[-1])
+        q_ref, _, _ = traj.sampel(np.clip(t[w] - 2.0, 0, traj.durasi))
+        out['berhenti'] = {'t_c': pt['t_potong'], 'alasan': pt['alasan'], 'titik': pt.get('titik'),
+                           'batal_tercatat': bool(batal and batal[-1]['berhasil']),
+                           'kejadian_mulai_setelah_t_c': len(mulai_sesudah) + len(gerak_sesudah),
+                           'contoh': [f"{x['jenis']} {x['objek']} {x['t_sim']:.3f}" for x in (mulai_sesudah + gerak_sesudah)[:5]],
+                           'ref_beda_maks_rad': float(np.abs(q_ref - qr[w]).max()) if w.any() else None,
+                           'K6': k6['lulus'], 'terpasang_akhir': lek_akhir, 'kode_keluar': st['kode']}
+        out['berhenti']['lulus'] = bool(out['berhenti']['batal_tercatat'] and k6['lulus']
+                                        and out['berhenti']['kejadian_mulai_setelah_t_c'] == 0
+                                        and out['berhenti']['ref_beda_maks_rad'] is not None
+                                        and out['berhenti']['ref_beda_maks_rad'] < 1e-9 and st['kode'] == 0
+                                        and lek_akhir == 0)
     w_s = [s['waktu_siklus_s'] for s in baris]
     out['waktu_siklus_s'] = {'median': float(np.median(w_s)), 'min': float(min(w_s)), 'maks': float(max(w_s))} \
         if w_s else None
