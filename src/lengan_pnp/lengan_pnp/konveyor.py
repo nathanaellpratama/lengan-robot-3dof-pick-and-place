@@ -26,6 +26,7 @@ from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 from lengan_pnp import gripper as GR
 from lengan_pnp import misi as MI
+from lengan_pnp import tampilan as TP
 from lengan_pnp import tata_letak as TL
 from lengan_pnp import uji_7a as U7
 
@@ -186,19 +187,20 @@ def dunia(rk: RencanaKonveyor, massa: float) -> MI.Dunia:
 
 
 def visual_konveyor() -> str:
-    """Model statis: kotak sabuk (collision) + permukaan sabuk + penanda stasiun (visual)."""
+    """Model statis: kotak sabuk (collision, TIDAK berubah) + tampilan (visual saja, cabang visual):
+    rangka aluminium, kaki, rel, rol, sabuk bergaris statis, portal di ujung luar, penanda stasiun."""
     v, col = [], []
     for nama, s in sabuk().items():
         c, u = s.kotak()
         col.append(f'<collision name="c_{nama}"><pose>{c[0]!r} {c[1]!r} {c[2]!r} 0 0 0</pose>'
                    f'<geometry><box><size>{u[0]!r} {u[1]!r} {u[2]!r}</size></box></geometry></collision>')
-        v.append(TL._kotak_visual(f'rangka_{nama}', c[0], c[1], c[2] - _p(0.0005), u[0], u[1] + _p(0.004),
-                                  u[2] - _p(0.001), 0, WARNA_RANGKA))
-        v.append(TL._kotak_visual(f'sabuk_{nama}', c[0], c[1], H_SABUK - _p(0.0005), u[0], u[1] * 0.9,
-                                  _p(0.001), 0, WARNA_SABUK))
+        v += TP.visual_sabuk(nama, c[0], c[1], u[0], u[1], u[2])
+        masuk = nama.startswith('masuk')          # masuk: ujung luar di kiri (-x); keluar: di kanan
+        v += TP.visual_portal(nama, c[0] - u[0] / 2 if masuk else c[0] + u[0] / 2, -1 if masuk else 1,
+                              c[1], u[1], u[2], SK.nilai('sisi_kubus'))
         sx, sy = s.stasiun
         warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
-        v.append(TL._kotak_visual(f'stasiun_{nama}', sx, sy, H_SABUK + _p(0.0002), TL.ZONA_SISI, LEBAR * 0.92,
+        v.append(TL._kotak_visual(f'stasiun_{nama}', sx, sy, H_SABUK + _p(0.0002), TL.ZONA_SISI, LEBAR * 0.84,
                                   _p(0.0004), 0, warna))
     return (f'<model name="konveyor"><static>true</static><link name="link">'
             + ''.join(col) + ''.join(v) + '</link></model>')

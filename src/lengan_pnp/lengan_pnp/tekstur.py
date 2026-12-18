@@ -28,7 +28,7 @@ BATAS_BYTE = 2 * 1024 * 1024        # aturan: < 2 MB per berkas
 
 # jumlah sel/pola per permukaan; dipakai juga oleh lingkungan.py agar ukuran pola cocok
 LANTAI_SEL = 48                      # garis grid per sisi lantai
-JARING_SEL = (22, 38)                # lubang jaring (lebar, tinggi) per panel pagar
+JARING_SEL = (12, 21)                # lubang jaring (lebar, tinggi) per panel pagar
 BAHAYA_GARIS = 43                    # pasang garis kuning-hitam per sisi garis bahaya
 SABUK_GARIS = 40                     # garis melintang per sabuk
 
@@ -57,12 +57,12 @@ def lantai(px_sel: int = 32) -> Image.Image:
     garis = np.zeros(n, bool)
     garis[np.arange(n) % px_sel < 2] = True
     m = garis[None, :] | garis[:, None]
-    v = np.where(m, v - 0.07, v)
+    v = np.where(m, v - 0.05, v)
     rgb = np.stack([v * 0.98, v, v * 1.02], -1)
     return Image.fromarray(_u8(rgb), 'RGB')
 
 
-def jaring(px_sel: int = 16, kawat: int = 3) -> Image.Image:
+def jaring(px_sel: int = 32, kawat: int = 4) -> Image.Image:
     """Jaring kawat gelap; lubang transparan (alpha 0) untuk alpha test Gazebo."""
     w, h = JARING_SEL[0] * px_sel, JARING_SEL[1] * px_sel
     x, y = np.arange(w), np.arange(h)

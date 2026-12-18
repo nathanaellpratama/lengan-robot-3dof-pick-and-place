@@ -38,7 +38,9 @@ KUNING_PAGAR = (0.96, 0.77, 0.06)
 PORTAL_TEBAL = 0.10
 PORTAL_DINDING = 0.03
 PORTAL_ATAP = 0.03
-PORTAL_MASUK = 0.01            # ujung sabuk masuk sejauh ini ke dalam rumah portal
+PORTAL_MASUK = 0.004           # ujung sabuk masuk sejauh ini ke dalam rumah portal (objek antrean terjauh
+                               # berjarak 0.01 dari ujung luar sabuk; sisa celah 3 mm setelah tonjolan bukaan)
+PORTAL_TONJOL = 0.003          # bukaan gelap menonjol dari kedua muka rumah
 # sel kerja: garis bahaya (bujur sangkar), pagar di belakang (+y) dan dua sisi pendek
 BAHAYA_SETENGAH = 0.42
 BAHAYA_LEBAR = 0.02
@@ -152,7 +154,8 @@ def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: f
     bk = _p(0.006)
     v.append(kotak(f'portal_bingkai_{nama}', xc, cy, h + tb / 2, T + _p(0.004), lb + 2 * bk, tb + bk,
                    PORTAL_BINGKAI))
-    v.append(kotak(f'portal_bukaan_{nama}', xc, cy, h + tb / 2 + _p(0.0005), T + _p(0.006), lb, tb - _p(0.001),
+    v.append(kotak(f'portal_bukaan_{nama}', xc, cy, h + tb / 2 + _p(0.0005), T + 2 * _p(PORTAL_TONJOL), lb,
+                   tb - _p(0.001),
                    PORTAL_LUBANG, kasar=1.0))
     # panel lampu di atap, menghadap ke lengan (ke dalam sel)
     pz = z_atas + _p(0.0125)
@@ -165,10 +168,10 @@ def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: f
 
 
 def rentang_portal(x_ujung: float, arah_luar: int) -> tuple[float, float]:
-    """Rentang x rumah portal (untuk uji: objek antre dan stasiun tidak tertutup portal)."""
+    """Rentang x portal termasuk tonjolan bukaan (untuk uji: objek antrean dan stasiun tidak tertutup)."""
     T = _p(PORTAL_TEBAL)
     xc = x_ujung + arah_luar * (T / 2 - _p(PORTAL_MASUK))
-    return (xc - T / 2, xc + T / 2)
+    return (xc - T / 2 - _p(PORTAL_TONJOL), xc + T / 2 + _p(PORTAL_TONJOL))
 
 
 # --------------------------------------------------------------------------- lingkungan (V4)
