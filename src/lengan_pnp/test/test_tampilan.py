@@ -46,7 +46,8 @@ def test_nama_visual_unik():
 
 
 def test_portal_tidak_menutupi_antrean_dan_stasiun():
-    a = SK.nilai('sisi_kubus')
+    a = TP.ukuran_kardus_visual(SK.nilai('sisi_kubus'))[0]      # lebar kardus VISUAL (A4), >= fisik
+    assert a >= SK.nilai('sisi_kubus')
     for nama, s in KV.sabuk().items():
         c, u = s.kotak()
         masuk = nama.startswith('masuk')
@@ -138,3 +139,28 @@ def test_kedalaman_lantai_dari_parameter():
         zs += [z - h / 2, z + h / 2]
     assert min(zs) == pytest.approx(TP.z_lantai())
     assert max(zs) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_kardus_visual_lebih_besar_tanpa_menembus_telapak_dan_jari():
+    # A4: visual lebih lebar 5/3, alas sejajar alas collision, sisi atas tetap di bawah telapak gripper
+    import yaml
+    from lengan_pnp import gripper as GR
+    from lengan_pnp import misi as MI
+    a = SK.nilai('sisi_kubus')
+    w, t = TP.ukuran_kardus_visual(a)
+    assert w == pytest.approx(5 / 3 * a) and a < t <= w
+    assert (MI.TINGGI_CENGKERAM - MI.A / 2) / SK.S == pytest.approx(TP.CELAH_ATAS_KUBUS)
+    cfg = yaml.safe_load(GR._path_cfg().read_text())
+    assert cfg['telapak']['tebal'] == pytest.approx(TP.TEBAL_TELAPAK)
+    assert cfg['visual']['jarak_dalam_jari'] == pytest.approx(TP.jarak_dalam_jari_visual())
+    # saat dipegang: atas kardus visual (z relatif tool0) di bawah telapak, lakban juga
+    v = _visual(TP.visual_kardus(a))
+    atas = max(float(e.find('pose').text.split()[2]) + float(e.find('geometry/box/size').text.split()[2]) / 2
+               for e in v.findall('visual'))
+    bawah = min(float(e.find('pose').text.split()[2]) - float(e.find('geometry/box/size').text.split()[2]) / 2
+                for e in v.findall('visual') if e.get('name') == 'visual')
+    assert bawah == pytest.approx(-a / 2)                           # alas sejajar collision
+    z_atas_rel_tool0 = atas - MI.TINGGI_CENGKERAM                   # pusat kubus = tool0 - TINGGI_CENGKERAM
+    assert z_atas_rel_tool0 < -SK.panjang(TP.TEBAL_TELAPAK)
+    # jari visual tidak memotong kardus visual
+    assert cfg['visual']['jarak_dalam_jari'] * SK.S > w

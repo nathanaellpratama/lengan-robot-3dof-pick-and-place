@@ -39,8 +39,9 @@ KUNING_PAGAR = (0.96, 0.77, 0.06)
 PORTAL_TEBAL = 0.10
 PORTAL_DINDING = 0.03
 PORTAL_ATAP = 0.03
-PORTAL_MASUK = 0.004           # ujung sabuk masuk sejauh ini ke dalam rumah portal (objek antrean terjauh
-                               # berjarak 0.01 dari ujung luar sabuk; sisa celah 3 mm setelah tonjolan bukaan)
+PORTAL_MASUK = -0.005          # ujung sabuk masuk sejauh ini ke rumah portal (negatif: portal mulai 5 mm x s di
+                               # luar ujung sabuk). Kardus VISUAL antrean terjauh (A4, lebar 5/3) tepat sampai
+                               # ujung sabuk; muka dalam portal (dengan tonjolan) 2 mm x s di luarnya
 PORTAL_TONJOL = 0.003          # bukaan gelap menonjol dari kedua muka rumah
 PORTAL_PLINTH = 0.008          # plinth gelap portal di lantai visual (A2)
 # sel kerja: garis bahaya (bujur sangkar)
@@ -112,12 +113,38 @@ def bidang(nama, x, y, z, sx, sy, rgb, normal=(0, 0, 1), roll=0.0, yaw=0.0, **m)
             f'{material(rgb, **m)}</visual>')
 
 
-# --------------------------------------------------------------------------- kubus kardus (V2)
+# --------------------------------------------------------------------------- kubus kardus (V2, A4)
+# Kubus tampak lebih besar (pass visual kedua, A4): HANYA visual; ukuran, massa, dan collision tetap.
+FAKTOR_KUBUS_VISUAL = 5 / 3      # lebar visual / sisi fisik (s = 4: 0.12 -> 0.20 m)
+# Tinggi visual dibatasi: saat dipegang, sisi atas kubus fisik hanya CELAH_ATAS_KUBUS di bawah tool0 dan
+# telapak gripper setebal TEBAL_TELAPAK di bawah tool0 (skala 1). Kubus seragam 5/3 atau 1.4 yang alasnya
+# sejajar alas collision menembus telapak dan flens (keputusan W9, gambar a4_p1/a4_p2), jadi tinggi visual
+# = sisi fisik + celah sisa ke telapak - SISA_CELAH: kardus lebar agak pipih (s = 4: 0.20 x 0.20 x 0.126 m).
+CELAH_ATAS_KUBUS = 0.010         # = (misi.TINGGI_CENGKERAM - A/2) / s (dicek test)
+TEBAL_TELAPAK = 0.008            # = config/gripper.yaml telapak.tebal (dicek test)
+SISA_CELAH = 0.0005
+CELAH_JARI = 0.0012              # celah visual jari ke kardus visual per sisi (skala 1)
+
+
+def ukuran_kardus_visual(a: float) -> tuple[float, float]:
+    """(lebar, tinggi) visual kardus untuk kubus fisik bersisi a (meter)."""
+    w = FAKTOR_KUBUS_VISUAL * a
+    return w, min(w, a + _p(CELAH_ATAS_KUBUS - TEBAL_TELAPAK - SISA_CELAH))
+
+
+def jarak_dalam_jari_visual() -> float:
+    """Jarak antar-muka dalam jari visual (skala 1) = lebar kardus visual + 2 celah."""
+    return FAKTOR_KUBUS_VISUAL * SK.nilai('sisi_kubus') / SK.S + 2 * CELAH_JARI
+
+
 def visual_kardus(a: float) -> str:
-    """Kotak kardus cokelat sisi a + strip lakban melingkar (atas dan dua sisi). Pusat di origin link."""
-    e = a * 0.004                                   # lakban sedikit di luar badan, tanpa berkedip
-    return (kotak('visual', 0.0, 0.0, 0.0, a, a, a, KARDUS, kasar=0.95)
-            + kotak('lakban', 0.0, 0.0, 0.0, a + 2 * e, 0.24 * a, a + 2 * e, LAKBAN, kasar=0.5))
+    """Kotak kardus cokelat + strip lakban melingkar (atas dan dua sisi). Alas visual sejajar alas
+    collision (pusat digeser ke atas setengah selisih tinggi), jadi kardus tidak tenggelam di sabuk."""
+    w, t = ukuran_kardus_visual(a)
+    dz = (t - a) / 2
+    e = w * 0.004                                   # lakban sedikit di luar badan, tanpa berkedip
+    return (kotak('visual', 0.0, 0.0, dz, w, w, t, KARDUS, kasar=0.95)
+            + kotak('lakban', 0.0, 0.0, dz, w + 2 * e, 0.24 * w, t + 2 * e, LAKBAN, kasar=0.5))
 
 
 # --------------------------------------------------------------------------- konveyor (V3)
