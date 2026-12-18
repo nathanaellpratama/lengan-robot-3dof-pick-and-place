@@ -94,3 +94,21 @@ def subprocess_free_cek():
 def test_jaring_beralpha_dan_lubang_tembus():
     a = np.asarray(TX.jaring())[..., 3]
     assert 0.3 < (a == 0).mean() < 0.9                 # sebagian besar lubang
+
+
+def test_kedalaman_lantai_dari_parameter():
+    # pass visual kedua A1: lantai visual turun h, sabuk tidak bergeser
+    assert TP.SABUK_ATAS * SK.S == pytest.approx(KV.H_SABUK)
+    assert TP.DALAM_MIN <= TP.DALAM <= TP.DALAM_MAKS
+    assert TP.DALAM == pytest.approx(min(max(0.85 / 4 - TP.SABUK_ATAS, 0.3 / 4), 0.7 / 4))
+    assert TP.z_lantai() == pytest.approx(-TP.DALAM * SK.S)
+    # pedestal: dari lantai baru sampai z = 0 (bawah pelat dasar lengan), tanpa fisika
+    v = _visual(''.join(TP.visual_pedestal()))
+    zs = []
+    for e in v.findall('visual'):
+        x, y, z = (float(a) for a in e.find('pose').text.split()[:3])
+        box = e.find('geometry/box/size')
+        h = float(box.text.split()[2]) if box is not None else float(e.find('geometry/cylinder/length').text)
+        zs += [z - h / 2, z + h / 2]
+    assert min(zs) == pytest.approx(TP.z_lantai())
+    assert max(zs) == pytest.approx(0.0, abs=1e-12)

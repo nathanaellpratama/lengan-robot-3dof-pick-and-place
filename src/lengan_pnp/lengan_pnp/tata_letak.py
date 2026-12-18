@@ -97,6 +97,18 @@ def sdf_meja(objek=S.OBJEK, tujuan=S.TUJUAN) -> str:
     mx, my = MEJA_PUSAT
     sx, sy, sz = MEJA_UKURAN
     v = [_kotak_visual('meja', mx, my, MEJA_ATAS - sz / 2, sx, sy, sz, 0, WARNA_MEJA)]
+    # kaki meja dan rangka bawah sampai lantai visual yang diturunkan (pass visual kedua, A1)
+    zb, zl = MEJA_ATAS - sz, TP.z_lantai()
+    tk, sisip = _p(0.03), _p(0.04)
+    for i, (dx, dy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+        v.append(TP.kotak(f'meja_kaki{i}', mx + dx * (sx / 2 - sisip), my + dy * (sy / 2 - sisip), (zb + zl) / 2,
+                          tk, tk, zb - zl, TP.WARNA_PEDESTAL, kasar=0.5, logam=0.3))
+    for i, dy in enumerate((1, -1)):
+        v.append(TP.kotak(f'meja_rangka_x{i}', mx, my + dy * (sy / 2 - sisip), zb - _p(0.02), sx - 2 * sisip,
+                          _p(0.015), _p(0.04), TP.WARNA_PEDESTAL, kasar=0.5, logam=0.3))
+    for i, dx in enumerate((1, -1)):
+        v.append(TP.kotak(f'meja_rangka_y{i}', mx + dx * (sx / 2 - sisip), my, zb - _p(0.02), _p(0.015),
+                          sy - 2 * sisip, _p(0.04), TP.WARNA_PEDESTAL, kasar=0.5, logam=0.3))
     for nama, p, rgb in (('zona_ambil', objek, WARNA_AMBIL), ('zona_letak', tujuan, WARNA_LETAK)):
         v.append(_kotak_visual(nama, p[0], p[1], MEJA_ATAS + ZONA_TEBAL / 2, ZONA_SISI, ZONA_SISI,
                                ZONA_TEBAL, yaw_titik(p), rgb))

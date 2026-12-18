@@ -50,6 +50,22 @@ PAGAR_Y_SAMPING = 0.21         # pagar samping dari y ini sampai PAGAR_Y (tepi s
 PAGAR_PANEL = 0.25             # lebar satu panel jaring
 PAGAR_TINGGI = 0.45
 LANTAI_SISI = 6.0              # visual lantai (collision bidang tak terbatas, tidak berubah)
+# lantai visual diturunkan (pass visual kedua, A1). Permukaan sabuk TIDAK digeser (posisi ambil/letak);
+# yang turun hanya tampilan lantai sedalam DALAM, sehingga sabuk tampak setinggi meja kerja.
+# Collision lantai tetap di z = 0 (bidang tak terlihat; lihat keputusan W2).
+SABUK_ATAS = 0.025             # = konveyor.H_SABUK / s (dicek test_tampilan)
+TINGGI_SABUK_SASARAN = 0.85 / 4   # tinggi permukaan sabuk dari lantai baru: 0.85 m x (s/4)
+DALAM_MIN, DALAM_MAKS = 0.3 / 4, 0.7 / 4
+
+
+def kedalaman_lantai(sabuk_atas: float = SABUK_ATAS) -> float:
+    """h (skala 1) = 0.85/4 - tinggi sabuk, dibatasi ke [0.3/4, 0.7/4]; dikali s untuk meter."""
+    return min(max(TINGGI_SABUK_SASARAN - sabuk_atas, DALAM_MIN), DALAM_MAKS)
+
+
+DALAM = kedalaman_lantai()     # skala 1: 0.175 (s = 4: 0.70 m; sabuk 0.80 m di atas lantai baru)
+WARNA_PEDESTAL = (0.30, 0.32, 0.36)
+WARNA_BAUT = (0.62, 0.63, 0.66)
 
 
 def material(rgb, tekstur: str | None = None, emisi=None, kasar: float = 0.7, logam: float = 0.0,
@@ -175,10 +191,49 @@ def rentang_portal(x_ujung: float, arah_luar: int) -> tuple[float, float]:
 
 
 # --------------------------------------------------------------------------- lingkungan (V4)
+def z_lantai() -> float:
+    """z (meter) permukaan lantai visual = -DALAM x s."""
+    return -_p(DALAM)
+
+
 def visual_lantai() -> str:
-    """Pengganti visual lantai world tahap 3: bidang bertekstur beton + grid, LANTAI_SISI x s."""
+    """Pengganti visual lantai world tahap 3: bidang bertekstur beton + grid, LANTAI_SISI x s,
+    diturunkan ke z_lantai() (collision lantai tetap di z = 0)."""
     L = _p(LANTAI_SISI)
-    return bidang('visual', 0.0, 0.0, 0.0, L, L, (1, 1, 1), tekstur='lantai', kasar=0.9)
+    return bidang('visual', 0.0, 0.0, z_lantai(), L, L, (1, 1, 1), tekstur='lantai', kasar=0.9)
+
+
+def visual_pedestal() -> list[str]:
+    """Alas penyangga lengan dari lantai baru sampai bawah pelat dasar lengan (z = 0): pelat atas,
+    kolom, empat sirip, pelat bawah, dan baut. Visual saja di link lantai; pelat dasar lengan
+    (2.2 r_alas) duduk di atas pelat atas."""
+    zl = z_lantai()
+    v = []
+    t_atas, t_bawah = _p(0.006), _p(0.008)
+    s_atas, s_kolom, s_bawah = _p(0.150), _p(0.100), _p(0.190)
+    v.append(kotak('pedestal_pelat_atas', 0.0, 0.0, -t_atas / 2, s_atas, s_atas, t_atas, WARNA_PEDESTAL,
+                   kasar=0.5, logam=0.3))
+    tinggi = -t_atas - (zl + t_bawah)
+    v.append(kotak('pedestal_kolom', 0.0, 0.0, zl + t_bawah + tinggi / 2, s_kolom, s_kolom, tinggi, WARNA_PEDESTAL,
+                   kasar=0.5, logam=0.3))
+    v.append(kotak('pedestal_pelat_bawah', 0.0, 0.0, zl + t_bawah / 2, s_bawah, s_bawah, t_bawah, WARNA_PEDESTAL,
+                   kasar=0.5, logam=0.3))
+    # sirip penguat di bawah dan atas kolom (empat sisi)
+    ts, ls, hs = _p(0.004), _p(0.040), _p(0.035)
+    for i, (dx, dy, yaw) in enumerate(((1, 0, 0), (-1, 0, 0), (0, 1, math.pi / 2), (0, -1, math.pi / 2))):
+        jarak = s_kolom / 2 + ls / 2
+        v.append(kotak(f'pedestal_sirip{i}', dx * jarak, dy * jarak, zl + t_bawah + hs / 2, ls, ts, hs,
+                       WARNA_PEDESTAL, yaw=yaw, kasar=0.5, logam=0.3))
+    # baut: empat di pelat bawah, empat di pelat atas
+    rb, hb = _p(0.0055), _p(0.005)
+    for i, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+        d = s_bawah / 2 - _p(0.014)
+        v.append(silinder(f'pedestal_baut_bawah{i}', sx * d, sy * d, zl + t_bawah + hb / 2, rb, hb, WARNA_BAUT,
+                          kasar=0.3, logam=0.8))
+        d = s_atas / 2 - _p(0.009)
+        v.append(silinder(f'pedestal_baut_atas{i}', sx * d, sy * d, -t_atas - hb / 2, rb * 0.8, hb, WARNA_BAUT,
+                          kasar=0.3, logam=0.8))
+    return v
 
 
 def visual_garis_bahaya() -> list[str]:
@@ -188,7 +243,7 @@ def visual_garis_bahaya() -> list[str]:
     v = []
     for i, (x, y, yaw, dz) in enumerate(((0, -hb, 0, 0), (0, hb, math.pi, 0),
                                          (-hb, 0, math.pi / 2, 1), (hb, 0, -math.pi / 2, 1))):
-        v.append(bidang(f'bahaya{i}', x, y, _p(0.0003 + 0.0001 * dz), L, wb, (1, 1, 1), yaw=yaw,
+        v.append(bidang(f'bahaya{i}', x, y, z_lantai() + _p(0.0003 + 0.0001 * dz), L, wb, (1, 1, 1), yaw=yaw,
                         tekstur='bahaya', kasar=0.6))
     return v
 
@@ -207,19 +262,20 @@ def _ruas_pagar(nama: str, a: tuple, b: tuple, n_panel: int, tiang_awal: bool, t
     yaw = math.atan2(uy, ux)
     H = _p(PAGAR_TINGGI)
     t_tiang, t_rel = _p(0.012), _p(0.008)
+    zl = z_lantai()
     v = []
     for k in range(n_panel + 1):
         if (k == 0 and not tiang_awal) or (k == n_panel and not tiang_akhir):
             continue
         f = k / n_panel
         x, y = ax + f * (bx - ax), ay + f * (by - ay)
-        v.append(kotak(f'{nama}_tiang{k}', x, y, H / 2, t_tiang, t_tiang, H, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-        v.append(kotak(f'{nama}_kaki{k}', x, y, _p(0.0015), _p(0.032), _p(0.032), _p(0.003), KUNING_PAGAR,
+        v.append(kotak(f'{nama}_tiang{k}', x, y, zl + H / 2, t_tiang, t_tiang, H, KUNING_PAGAR, yaw=yaw, kasar=0.5))
+        v.append(kotak(f'{nama}_kaki{k}', x, y, zl + _p(0.0015), _p(0.032), _p(0.032), _p(0.003), KUNING_PAGAR,
                        yaw=yaw, kasar=0.5))
     xm, ym = (ax + bx) / 2, (ay + by) / 2
-    v.append(kotak(f'{nama}_rel_atas', xm, ym, H - t_rel / 2, L, t_rel, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-    v.append(kotak(f'{nama}_rel_tengah', xm, ym, 0.5 * H, L, t_rel * 0.8, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-    z0, z1 = _p(0.02), H - t_rel
+    v.append(kotak(f'{nama}_rel_atas', xm, ym, zl + H - t_rel / 2, L, t_rel, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
+    v.append(kotak(f'{nama}_rel_tengah', xm, ym, zl + 0.5 * H, L, t_rel * 0.8, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
+    z0, z1 = zl + _p(0.02), zl + H - t_rel
     for k in range(n_panel):
         f = (k + 0.5) / n_panel
         x, y = ax + f * (bx - ax), ay + f * (by - ay)
@@ -240,8 +296,8 @@ def visual_pagar() -> list[str]:
 
 
 def visual_sel() -> str:
-    """Semua visual tambahan untuk link `lantai`: garis bahaya + pagar."""
-    return ''.join(visual_garis_bahaya() + visual_pagar())
+    """Semua visual tambahan untuk link `lantai`: garis bahaya, pagar, pedestal lengan."""
+    return ''.join(visual_garis_bahaya() + visual_pagar() + visual_pedestal())
 
 
 def lampu() -> str:
