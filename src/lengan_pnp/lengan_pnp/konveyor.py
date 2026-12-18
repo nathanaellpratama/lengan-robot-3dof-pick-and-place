@@ -356,6 +356,7 @@ def main(argv=None):
     import argparse
     import json
     import os
+    import time
     from lengan_eksperimen import jalankan as J
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--cek', action='store_true', help='keterjangkauan + K1 rintangan (tanpa Gazebo)')
@@ -393,7 +394,11 @@ def main(argv=None):
             print(k, np.round(v['q'], 4), f"phi {v['kemiringan_gripper_deg']:+.3f} deg", v['validasi'])
     if a.gui:
         a.foto = False
+        t0 = time.time()
+        print(f'Menyiapkan rencana {a.n} siklus dan memvalidasi lintasan setiap 1 ms '
+              f'(sekitar {30 * a.n} s, tanpa keluaran). Jendela Gazebo terbuka setelah ini ...', flush=True)
         rk = buat_rencana(a.n, max(a.massa) + GR.massa_total())
+        print(f'Rencana siap ({time.time() - t0:.0f} s), membuka Gazebo (ROS_DOMAIN_ID={a.domain}) ...', flush=True)
         f = akar / 'gui' / f'massa_{a.massa[-1]:g}'
         for x in f.glob('run1*'):
             x.unlink()
