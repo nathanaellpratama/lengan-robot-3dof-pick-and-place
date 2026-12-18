@@ -19,18 +19,12 @@ import tempfile
 import time
 from pathlib import Path
 
-# pose kamera bernama: (dari xyz, ke xyz), skala 1
-POSE = {
-    'depan_miring': ((0.95, -1.40, 0.92), (0.0, 0.08, 0.04)),
-    'atas': ((0.0, -0.02, 2.15), (0.0, 0.0, 0.0)),
-    'samping': ((1.75, -0.62, 0.50), (0.0, 0.05, 0.10)),
-}
-POSE_GUI = 'depan_miring'      # pose awal jendela Gazebo (launch konveyor/visual)
+from lengan_pnp.tata_letak import POSE_KAMERA  # noqa: E402  (pose bernama, skala 1)
+POSE = {k: v for k, v in POSE_KAMERA.items() if k != 'meja'}
 
 
 def teks_kamera(nama: str) -> str:
-    dari, ke = POSE[nama]
-    return ','.join(f'{x:g}' for x in (*dari, *ke))
+    return nama
 
 
 def dunia_konveyor(folder: Path) -> Path:

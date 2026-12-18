@@ -25,9 +25,18 @@ MEJA_ATAS = _p(0.0005)
 ZONA_SISI = _p(0.05)                   # m, kotak penanda zona
 ZONA_TEBAL = _p(0.0004)
 LAJU_POSE = 1000                       # Hz, pose objek (rancangan tahap 7: 1 kHz)
-# kamera GUI awal (skala 1): dari (0.62, -0.52, 0.40) ke (0.12, 0, 0.07), dikali s
+# kamera dekat meja (skala 1): dari (0.62, -0.52, 0.40) ke (0.12, 0, 0.07), dikali s (pose awal tahap 7)
 KAMERA_DARI = (0.62, -0.52, 0.40)
 KAMERA_KE = (0.12, 0.0, 0.07)
+# pose kamera bernama (cabang visual; skala 1, dikali s): (dari, ke). Ketiganya memuat seluruh sel
+# (sabuk, portal, pagar). Dipakai argumen launch kamera:=<nama> dan foto_visual.
+POSE_KAMERA = {
+    'depan_miring': ((0.95, -1.40, 0.92), (0.0, 0.08, 0.04)),
+    'atas': ((0.0, -0.02, 2.15), (0.0, 0.0, 0.0)),
+    'samping': ((1.75, -0.62, 0.50), (0.0, 0.05, 0.10)),
+    'meja': (KAMERA_DARI, KAMERA_KE),
+}
+KAMERA_GUI = 'depan_miring'            # pose awal jendela Gazebo (melihat seluruh sel)
 WARNA_MEJA = (0.55, 0.42, 0.28)
 WARNA_AMBIL = (0.20, 0.70, 0.30)       # hijau
 WARNA_LETAK = (0.15, 0.40, 0.85)       # biru
@@ -102,6 +111,17 @@ def sdf_meja(objek=S.OBJEK, tujuan=S.TUJUAN) -> str:
 </sdf>"""
 
 
+def kamera_dari_teks(teks: str) -> tuple:
+    """'depan_miring' | 'x,y,z,x,y,z' | '' (bawaan KAMERA_GUI) -> (dari, ke) skala 1."""
+    teks = (teks or KAMERA_GUI).strip()
+    if teks in POSE_KAMERA:
+        return POSE_KAMERA[teks]
+    v = [float(x) for x in teks.split(',')]
+    if len(v) != 6:
+        raise ValueError(f'kamera: nama {sorted(POSE_KAMERA)} atau 6 angka, bukan {teks!r}')
+    return tuple(v[:3]), tuple(v[3:])
+
+
 def pose_kamera(dari=KAMERA_DARI, ke=KAMERA_KE) -> str:
     """'x y z roll pitch yaw' kamera GUI yang menghadap titik `ke` (keduanya skala 1, dikali s)."""
     c, t = [_p(x) for x in dari], [_p(x) for x in ke]
@@ -112,8 +132,10 @@ def pose_kamera(dari=KAMERA_DARI, ke=KAMERA_KE) -> str:
 
 
 def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '') -> str:
-    """World tahap 7 = world tahap 3 (fisika, cahaya, lantai identik) + blok <gui> (gui.config
-    bawaan Gazebo dengan camera_pose diganti) + <scene> dengan bayangan + lampu pengisi.
+    """World tahap 7 = world tahap 3 (fisika identik) + blok <gui> (gui.config bawaan Gazebo dengan
+    camera_pose diganti) + <scene> dengan bayangan + lampu pengisi.
+    Cabang visual: visual lantai diganti bidang bertekstur, dan garis bahaya + pagar ditambahkan
+    sebagai <visual> di link lantai yang sama (collision lantai tidak berubah); satu lampu isi.
     `sensor_kamera`: SDF tambahan (sistem Sensors + model kamera) hanya untuk mode foto."""
     import re
     plugins = gui_config[gui_config.index('<!-- GUI plugins -->'):]
@@ -127,4 +149,17 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
             f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
             '<linear>0.02</linear><quadratic>0.0</quadratic></attenuation></light>\n' + sensor_kamera)
     assert '<world name="lengan">' in dasar
-    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok, 1)
+    dasar = _lantai_industri(dasar)
+    blok = blok.replace('<background>0.75 0.8 0.85 1</background>', '<background>0.70 0.74 0.78 1</background>')
+    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(), 1)
+
+
+def _lantai_industri(dasar: str) -> str:
+    """Ganti <visual> lantai world tahap 3 dengan tampilan pabrik; hanya visual di link lantai."""
+    import re
+    i = dasar.index('<model name="lantai">')
+    j = dasar.index('</model>', i)
+    model, n = re.subn(r'<visual name="visual">.*?</visual>', lambda _: TP.visual_lantai() + TP.visual_sel(),
+                       dasar[i:j], flags=re.S)
+    assert n == 1
+    return dasar[:i] + model + dasar[j:]

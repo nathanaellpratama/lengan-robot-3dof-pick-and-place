@@ -45,7 +45,8 @@ Z_ALAT = H_SABUK + MI.A / 2 + MI.TINGGI_CENGKERAM   # z tool0 di ambil/letak
 CELAH_RINTANGAN = _p(2e-3)              # celah minimum lengan/gripper/objek dibawa ke sabuk
 STASIUN = {'masuk_atas': 145.0, 'masuk_bawah': 215.0, 'keluar_atas': 35.0, 'keluar_bawah': 325.0}
 WARNA_SABUK = (0.18, 0.18, 0.20)
-KAMERA = '0.05,-0.80,0.62,0.0,0.02,0.0'   # kamera foto konveyor (skala 1, dikali s): dari -> ke
+KAMERA = 'depan_miring'                  # kamera GUI/foto konveyor (tata_letak.POSE_KAMERA; sebelum
+                                         # cabang visual: '0.05,-0.80,0.62,0.0,0.02,0.0')
 WARNA_RANGKA = (0.55, 0.57, 0.60)
 
 

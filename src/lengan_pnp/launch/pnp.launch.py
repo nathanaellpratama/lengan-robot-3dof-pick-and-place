@@ -10,7 +10,8 @@ Argumen:
     massa_objek:=<kg>        massa kubus (> 0; bawaan 0.1 kg x s^3)
     meja:=true|false         meja kerja + zona (visual saja)
     tambahan:=<berkas>       potongan SDF (objek + plugin G2 terjadwal), dipakai lengan_pnp.misi
-    kamera:=x,y,z,x,y,z      pose kamera GUI/foto (dari -> ke, ukuran skala 1 dikali s)
+    kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: depan_miring (bawaan, seluruh sel), atas, samping,
+                             meja, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
     gui, rviz, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
@@ -88,11 +89,7 @@ def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
-    if kamera:                       # 'x,y,z,x,y,z' (skala 1, dikali s): dari -> ke
-        v = [float(x) for x in kamera.split(',')]
-        pose = TL.pose_kamera(tuple(v[:3]), tuple(v[3:]))
-    else:
-        pose = TL.pose_kamera()
+    pose = TL.pose_kamera(*TL.kamera_dari_teks(kamera))     # nama atau 'x,y,z,x,y,z' (skala 1)
     ekstra = (sensor_kamera(foto, pose) if foto else '') + (open(tambahan).read() if tambahan else '')
     teks = TL.sdf_world(dasar, gui, pose, ekstra)
     f = os.path.join(tempfile.mkdtemp(prefix='lengan_pnp_'), 'lengan_pnp.sdf')
@@ -159,8 +156,9 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('foto', default_value='', description='folder PNG kamera virtual'),
-        DeclareLaunchArgument('kamera', default_value='',
-                              description="pose kamera 'x,y,z,x,y,z' (dari, ke; skala 1, dikali s)"),
+        DeclareLaunchArgument('kamera', default_value='depan_miring',
+                              description="pose kamera: depan_miring|atas|samping|meja atau 'x,y,z,x,y,z' "
+                                          "(dari, ke; skala 1, dikali s)"),
         DeclareLaunchArgument('tambahan', default_value='',
                               description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
         rviz, penanda, gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
