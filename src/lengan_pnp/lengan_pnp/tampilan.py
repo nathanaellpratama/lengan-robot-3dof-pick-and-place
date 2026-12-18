@@ -249,3 +249,25 @@ def lampu() -> str:
     return (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
             f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>0.28 0.28 0.30 1</diffuse>'
             f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
+
+
+# --------------------------------------------------------------------------- RViz (V5)
+def rviz_berskala(berkas: str) -> str:
+    """Salinan berkas .rviz (ukuran skala 1) dengan grid, skala TF, dan kamera orbit dikali s."""
+    import os
+    import tempfile
+
+    import yaml
+    d = yaml.safe_load(open(berkas))
+    s = SK.S
+    for disp in d['Visualization Manager']['Displays']:
+        if disp.get('Class') == 'rviz_default_plugins/Grid':
+            disp['Cell Size'] = disp['Cell Size'] * s
+        if disp.get('Class') == 'rviz_default_plugins/TF':
+            disp['Marker Scale'] = disp.get('Marker Scale', 1.0) * s
+    v = d['Visualization Manager']['Views']['Current']
+    v['Distance'] = v['Distance'] * s
+    v['Focal Point'] = {k: x * s for k, x in v['Focal Point'].items()}
+    f = os.path.join(tempfile.mkdtemp(prefix='lengan_rviz_'), os.path.basename(berkas))
+    yaml.safe_dump(d, open(f, 'w'), sort_keys=False)
+    return f

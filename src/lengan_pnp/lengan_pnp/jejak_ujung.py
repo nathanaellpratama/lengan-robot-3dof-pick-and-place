@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections import deque
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from geometry_msgs.msg import Point
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
@@ -102,7 +103,7 @@ def main(args=None):
     n = NodeJejak()
     try:
         rclpy.spin(n)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):     # Ctrl-C / launch dihentikan
         pass
     finally:
         n.destroy_node()

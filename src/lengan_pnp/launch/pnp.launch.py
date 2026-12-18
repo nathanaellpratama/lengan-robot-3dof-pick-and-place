@@ -37,6 +37,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 from lengan_kinematika import skala as SK
+from lengan_pnp import tampilan as TP
 from lengan_pnp import tata_letak as TL
 
 KONTROLER = 'kontroler_sendi'
@@ -98,29 +99,11 @@ def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
     return f
 
 
-def rviz_berskala(berkas: str) -> str:
-    """Salinan pnp.rviz dengan ukuran grid dan kamera orbit dikali s (berkas asli = skala 1)."""
-    import yaml
-    d = yaml.safe_load(open(berkas))
-    s = SK.S
-    for disp in d['Visualization Manager']['Displays']:
-        if disp.get('Class') == 'rviz_default_plugins/Grid':
-            disp['Cell Size'] = disp['Cell Size'] * s
-        if disp.get('Class') == 'rviz_default_plugins/TF':
-            disp['Marker Scale'] = disp.get('Marker Scale', 1.0) * s
-    v = d['Visualization Manager']['Views']['Current']
-    v['Distance'] = v['Distance'] * s
-    v['Focal Point'] = {k: x * s for k, x in v['Focal Point'].items()}
-    f = os.path.join(tempfile.mkdtemp(prefix='lengan_rviz_'), 'pnp.rviz')
-    yaml.safe_dump(d, open(f, 'w'), sort_keys=False)
-    return f
-
-
 def buat_rviz(context):
     if LaunchConfiguration('rviz').perform(context) != 'true':
         return []
     berkas = os.path.join(get_package_share_directory('lengan_pnp'), 'rviz', 'pnp.rviz')
-    return [Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_berskala(berkas)], output='log',
+    return [Node(package='rviz2', executable='rviz2', arguments=['-d', TP.rviz_berskala(berkas)], output='log',
                  parameters=[{'use_sim_time': True}]),
             Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
                  parameters=[{'use_sim_time': True}]),
