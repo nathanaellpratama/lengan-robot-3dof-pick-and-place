@@ -2,7 +2,10 @@
 <!-- Tampilan lengan gaya robot industri (cabang visual, langkah V1). HANYA elemen <visual>:
      collision, inertial, dan joint ada di lengan.urdf.xacro dan tidak disentuh berkas ini.
      Semua ukuran adalah kelipatan parameter geometri yang ada (L1..L3, r1..r3, r_alas, t_alas dari
-     skala.xacro), jadi ikut skala. Hanya primitif (box, cylinder), tanpa mesh.
+     skala.xacro), jadi ikut skala. Pass visual kedua (A5): badan berbentuk (pangkal, tiang bahu, lengan bawah,
+     rumah siku, selang kabel, lengan depan) memakai mesh STL buatan skrip/buat_mesh.py (numpy, dibuat pada
+     skala 1 dari config/skala.yaml, diskalakan fp di sini); sisanya primitif. Selubung mesh tidak melebihi
+     primitif pass pertama (test/test_mesh.py).
 
      Warna: konversi URDF -> SDF (sdformat 14) mengalikan warna URDF 1.25 (diukur dengan gz sdf -p),
      jadi nilai di sini = warna sasaran di Gazebo / 1.25. Di RViz warna tampil sedikit lebih gelap.
@@ -30,6 +33,14 @@
       <material name="${mat}"/>
     </visual>
   </xacro:macro>
+  <!-- mesh STL skala 1 dari skrip/buat_mesh.py; koordinat mesh = koordinat link pada skala 1 -->
+  <xacro:macro name="v_mesh" params="nama mat">
+    <visual name="${nama}">
+      <origin xyz="0 0 0"/>
+      <geometry><mesh filename="package://lengan_description/meshes/${nama}.stl" scale="${fp} ${fp} ${fp}"/></geometry>
+      <material name="${mat}"/>
+    </visual>
+  </xacro:macro>
   <!-- silinder sepanjang sumbu x dari x0 ke x1 -->
   <xacro:macro name="v_batang_x" params="nama x0 x1 r mat y:=0 z:=0">
     <xacro:v_silinder nama="${nama}" x="${(x0 + x1)/2}" y="${y}" z="${z}" r="${r}" l="${x1 - x0}" sumbu="x" mat="${mat}"/>
@@ -38,11 +49,24 @@
   <!-- Pangkal (base_link, diam): pelat dasar + kotak besar (setinggi 0.55 L1, mendekati bahu) dengan panel akses -->
   <xacro:property name="tinggi_kotak" value="${0.55*L1}"/>
   <xacro:property name="sisi_kotak" value="${1.7*r_alas}"/>
+  <!-- 12 baut pelat dasar (rekursif: 4 sisi x 3), kepala silinder kecil di atas pelat, di luar rumah pangkal -->
+  <xacro:macro name="baut_pelat" params="i">
+    <xacro:if value="${i &lt; 12}">
+      <xacro:property name="sisi_b" value="${i // 3}"/>
+      <xacro:property name="u_b" value="${(i % 3 - 1) * 0.8*r_alas}"/>
+      <xacro:property name="v_b" value="${0.98*r_alas}"/>
+      <xacro:v_silinder nama="baut_${i}"
+                        x="${[v_b, -v_b, u_b, u_b][sisi_b]}" y="${[u_b, u_b, v_b, -v_b][sisi_b]}"
+                        z="${0.8*t_alas + 0.12*t_alas}" r="${0.07*r_alas}" l="${0.24*t_alas}" sumbu="z" mat="vi_abu_gelap"/>
+      <xacro:baut_pelat i="${i + 1}"/>
+    </xacro:if>
+  </xacro:macro>
   <xacro:macro name="visual_pangkal">
     <xacro:v_kotak nama="pelat_dasar" x="0" y="0" z="${0.4*t_alas}" sx="${2.2*r_alas}" sy="${2.2*r_alas}"
                    sz="${0.8*t_alas}" mat="vi_abu_pelat"/>
-    <xacro:v_kotak nama="kotak_pangkal" x="0" y="0" z="${(0.8*t_alas + tinggi_kotak)/2}" sx="${sisi_kotak}"
-                   sy="${sisi_kotak}" sz="${tinggi_kotak - 0.8*t_alas}" mat="vi_biru"/>
+    <xacro:v_mesh nama="pangkal_kotak" mat="vi_biru"/>
+    <!-- baut pelat dasar: 3 per sisi, di luar rumah pangkal -->
+    <xacro:baut_pelat i="0"/>
     <xacro:v_kotak nama="panel_depan" x="${sisi_kotak/2 + 0.02*r_alas}" y="0" z="${0.55*tinggi_kotak}"
                    sx="${0.04*r_alas}" sy="${0.8*sisi_kotak}" sz="${0.45*tinggi_kotak}" mat="vi_abu_gelap"/>
     <xacro:v_kotak nama="panel_samping" x="0" y="${-sisi_kotak/2 - 0.02*r_alas}" z="${0.55*tinggi_kotak}"
@@ -58,8 +82,7 @@
                       sumbu="z" mat="vi_abu_gelap"/>
     <xacro:v_silinder nama="turet" x="0" y="0" z="${(z_turet0 + 0.04*L1 + z_turet1)/2}" r="${1.35*r1}"
                       l="${z_turet1 - z_turet0 - 0.04*L1}" sumbu="z" mat="vi_biru"/>
-    <xacro:v_kotak nama="tiang_bahu" x="0" y="0" z="${(z_turet1 + L1)/2}" sx="${1.8*r1}" sy="${2.2*r1}"
-                   sz="${L1 - z_turet1}" mat="vi_biru"/>
+    <xacro:v_mesh nama="turet_tiang" mat="vi_biru"/>
     <xacro:v_silinder nama="rumah_bahu" x="0" y="0" z="${L1}" r="${1.15*r1}" l="${lebar_bahu}" sumbu="y" mat="vi_biru"/>
     <xacro:v_silinder nama="tutup_bahu" x="0" y="${lebar_bahu/2 + 0.1*r1}" z="${L1}" r="${0.8*r1}" l="${0.2*r1}"
                       sumbu="y" mat="vi_abu_gelap"/>
@@ -72,25 +95,20 @@
   <!-- Lengan bawah (link2, sumbu x dari bahu ke siku): meruncing, rumah siku membulat, selang kabel.
        Jari-jari di dekat siku = r2 (collision), supaya tidak tampak menembus benda yang dijauhi validasi. -->
   <xacro:macro name="visual_lengan_bawah">
-    <xacro:v_batang_x nama="lengan_bawah_1" x0="${0.12*L2}" x1="${0.45*L2}" r="${1.35*r2}" mat="vi_biru"/>
-    <xacro:v_batang_x nama="lengan_bawah_2" x0="${0.45*L2}" x1="${0.72*L2}" r="${1.18*r2}" mat="vi_biru"/>
-    <xacro:v_batang_x nama="lengan_bawah_3" x0="${0.72*L2}" x1="${0.92*L2}" r="${1.0*r2}" mat="vi_biru"/>
+    <xacro:v_mesh nama="lengan_bawah_badan" mat="vi_biru"/>
     <xacro:v_batang_x nama="sabuk_lengan_bawah" x0="${0.44*L2}" x1="${0.46*L2}" r="${1.25*r2}" mat="vi_abu_gelap"/>
-    <xacro:v_silinder nama="rumah_siku" x="${L2}" y="0" z="0" r="${1.3*r2}" l="${2.6*r2}" sumbu="y" mat="vi_biru"/>
+    <xacro:v_mesh nama="lengan_bawah_siku" mat="vi_biru"/>
     <xacro:v_silinder nama="tutup_siku_kiri" x="${L2}" y="${1.375*r2}" z="0" r="${0.9*r2}" l="${0.15*r2}"
                       sumbu="y" mat="vi_abu_gelap"/>
     <xacro:v_silinder nama="tutup_siku_kanan" x="${L2}" y="${-1.375*r2}" z="0" r="${0.9*r2}" l="${0.15*r2}"
                       sumbu="y" mat="vi_abu_gelap"/>
-    <xacro:v_batang_x nama="selang_kabel" x0="${0.18*L2}" x1="${0.86*L2}" r="${0.18*r2}" y="${1.6*r2}" z="${0.3*r2}"
-                      mat="vi_hitam"/>
+    <xacro:v_mesh nama="lengan_bawah_selang" mat="vi_hitam"/>
   </xacro:macro>
 
   <!-- Lengan depan (link3, sumbu x dari siku ke ujung): meruncing, pergelangan, flens dengan aksen emas.
        Ujungnya tidak lebih besar dari r3 x 1.06 (celah ke objek saat mengambil). -->
   <xacro:macro name="visual_lengan_depan">
-    <xacro:v_batang_x nama="lengan_depan_1" x0="0" x1="${0.35*L3}" r="${1.4*r3}" mat="vi_biru"/>
-    <xacro:v_batang_x nama="lengan_depan_2" x0="${0.35*L3}" x1="${0.68*L3}" r="${1.2*r3}" mat="vi_biru"/>
-    <xacro:v_batang_x nama="lengan_depan_3" x0="${0.68*L3}" x1="${0.9*L3}" r="${1.0*r3}" mat="vi_biru"/>
+    <xacro:v_mesh nama="lengan_depan_badan" mat="vi_biru"/>
     <xacro:v_batang_x nama="pergelangan" x0="${0.9*L3}" x1="${0.955*L3}" r="${1.05*r3}" mat="vi_abu_gelap"/>
     <xacro:v_batang_x nama="aksen_flens" x0="${0.955*L3}" x1="${0.968*L3}" r="${1.06*r3}" mat="vi_emas"/>
     <xacro:v_batang_x nama="flens" x0="${0.968*L3}" x1="${L3}" r="${0.95*r3}" mat="vi_abu_gelap"/>
