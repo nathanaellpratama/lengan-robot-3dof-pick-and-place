@@ -28,6 +28,7 @@ PORTAL_RUMAH = (0.90, 0.91, 0.92)
 PORTAL_BINGKAI = (0.42, 0.44, 0.47)
 PORTAL_LUBANG = (0.03, 0.03, 0.035)
 PORTAL_DUDUKAN = (0.16, 0.17, 0.19)
+PORTAL_PANEL_BAWAH = (0.72, 0.73, 0.75)
 PANEL = (0.12, 0.12, 0.13)
 LAMPU_MERAH = (0.95, 0.08, 0.06)
 LAMPU_HIJAU = (0.10, 0.90, 0.20)
@@ -41,6 +42,7 @@ PORTAL_ATAP = 0.03
 PORTAL_MASUK = 0.004           # ujung sabuk masuk sejauh ini ke dalam rumah portal (objek antrean terjauh
                                # berjarak 0.01 dari ujung luar sabuk; sisa celah 3 mm setelah tonjolan bukaan)
 PORTAL_TONJOL = 0.003          # bukaan gelap menonjol dari kedua muka rumah
+PORTAL_PLINTH = 0.008          # plinth gelap portal di lantai visual (A2)
 # sel kerja: garis bahaya (bujur sangkar), pagar di belakang (+y) dan dua sisi pendek
 BAHAYA_SETENGAH = 0.42
 BAHAYA_LEBAR = 0.02
@@ -108,40 +110,63 @@ def visual_kardus(a: float) -> str:
 
 
 # --------------------------------------------------------------------------- konveyor (V3)
-def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, h: float,
-                 jumlah_kaki: int = 4) -> list[str]:
-    """Rangka aluminium, kaki, rel samping, rol ujung, sabuk bergaris (statis). Semua di dalam
-    kotak collision sabuk (x: panjang, y: lebar, z: 0..h) kecuali rel yang 1.5 mm (x s) di atas sabuk."""
+def jumlah_pasang_kaki(panjang: float) -> int:
+    """2-3 pasang kaki per sabuk, jarak mengikuti panjang (skala 1: 0.7 -> 3 pasang)."""
+    return max(2, min(3, round(panjang / _p(0.30)) + 1))
+
+
+def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, h: float) -> list[str]:
+    """Konveyor sabuk berkaki (pass visual kedua, A2). Bagian atas tetap di dalam kotak collision sabuk
+    (x: panjang, y: lebar, z: h - rangka .. h) kecuali rel yang 1.5 mm (x s) di atas sabuk; kaki,
+    palang, pelat kaki, dan motor penggerak turun ke lantai visual (z_lantai). Tanpa fisika."""
     v = []
+    zl = z_lantai()
     t_rangka = _p(0.006)                            # tebal balok samping
+    d_rangka = _p(0.016)                            # tinggi profil rangka samping
     r_rol = _p(0.006)
     lebar_sabuk = lebar - 2 * t_rangka - _p(0.002)
     z_sabuk_atas = h - _p(0.0002)                   # di bawah alas kubus (z = h)
     t_sabuk = _p(0.003)
+    logam = dict(kasar=0.35, logam=0.5)
     # sabuk: di antara pusat kedua rol, tekstur garis melintang (u = y kotak, lihat tekstur.py)
     v.append(kotak(f'sabuk_{nama}', cx, cy, z_sabuk_atas - t_sabuk / 2, panjang - 2 * r_rol, lebar_sabuk, t_sabuk,
                    (1, 1, 1), tekstur='sabuk', kasar=0.85))
-    # rol ujung (sumbu y)
     for i, xr in enumerate((cx - panjang / 2 + r_rol, cx + panjang / 2 - r_rol)):
         v.append(silinder(f'rol{i}_{nama}', xr, cy, z_sabuk_atas - r_rol, r_rol, lebar_sabuk, ALUMINIUM_GELAP,
                           roll=math.pi / 2, kasar=0.4, logam=0.6))
-    # balok samping (rangka + rel), aluminium terang
-    z0 = 0.42 * h
+    # rangka samping (profil aluminium) + rel
+    z0 = h - d_rangka
     z1 = h + _p(0.0015)
     for i, s in enumerate((-1, 1)):
         yb = cy + s * (lebar / 2 - t_rangka / 2)
-        v.append(kotak(f'rangka{i}_{nama}', cx, yb, (z0 + z1) / 2, panjang, t_rangka, z1 - z0, ALUMINIUM,
-                       kasar=0.35, logam=0.5))
-    # bagian bawah sabuk (sisi balik), gelap
-    v.append(kotak(f'balik_{nama}', cx, cy, 0.62 * h, panjang - 2 * r_rol, lebar_sabuk, _p(0.002), SABUK_GELAP))
-    # kaki: pasangan tiang di kedua sisi
-    t_kaki = _p(0.006)
-    for k in range(jumlah_kaki):
-        xk = cx - panjang / 2 + _p(0.03) + k * (panjang - 2 * _p(0.03)) / (jumlah_kaki - 1)
-        for i, s in enumerate((-1, 1)):
-            yk = cy + s * (lebar / 2 - t_rangka / 2)
-            v.append(kotak(f'kaki{k}{i}_{nama}', xk, yk, z0 / 2, t_kaki, t_rangka, z0, ALUMINIUM_GELAP,
-                           kasar=0.4, logam=0.5))
+        v.append(kotak(f'rangka{i}_{nama}', cx, yb, (z0 + z1) / 2, panjang, t_rangka, z1 - z0, ALUMINIUM, **logam))
+    v.append(kotak(f'balik_{nama}', cx, cy, z0 + _p(0.002), panjang - 2 * r_rol, lebar_sabuk, _p(0.002),
+                   SABUK_GELAP))
+    # kaki profil persegi dari lantai visual ke bawah rangka, pelat kaki, palang
+    t_kaki = _p(0.009)
+    n = jumlah_pasang_kaki(panjang)
+    sisip = _p(0.06)
+    xs = [cx - panjang / 2 + sisip + k * (panjang - 2 * sisip) / (n - 1) for k in range(n)]
+    yk = [cy + s * (lebar / 2 - t_kaki / 2) for s in (-1, 1)]
+    for k, xk in enumerate(xs):
+        for i, y in enumerate(yk):
+            v.append(kotak(f'kaki{k}{i}_{nama}', xk, y, (zl + z0) / 2, t_kaki, t_kaki, z0 - zl, ALUMINIUM_GELAP,
+                           **logam))
+            v.append(kotak(f'pelat_kaki{k}{i}_{nama}', xk, y, zl + _p(0.001), _p(0.024), _p(0.024), _p(0.002),
+                           PORTAL_DUDUKAN, kasar=0.6))
+        # palang silang antar-kaki (melintang)
+        v.append(kotak(f'palang{k}_{nama}', xk, cy, zl + 0.3 * (z0 - zl), t_kaki * 0.8, lebar - 2 * t_kaki,
+                       t_kaki * 0.8, ALUMINIUM_GELAP, **logam))
+    # palang memanjang di kedua sisi, setinggi palang melintang
+    for i, y in enumerate(yk):
+        v.append(kotak(f'palang_panjang{i}_{nama}', (xs[0] + xs[-1]) / 2, y, zl + 0.3 * (z0 - zl), xs[-1] - xs[0],
+                       t_kaki * 0.7, t_kaki * 0.7, ALUMINIUM_GELAP, **logam))
+    # motor penggerak (silinder hitam + kotak gir) di bawah ujung yang dekat lengan
+    xm = cx + (1 if abs(cx + panjang / 2) < abs(cx - panjang / 2) else -1) * (panjang / 2 - _p(0.03))
+    v.append(kotak(f'gir_{nama}', xm, cy - lebar / 2 - _p(0.008), z0 - _p(0.004), _p(0.02), _p(0.012), _p(0.018),
+                   PORTAL_BINGKAI, kasar=0.5, logam=0.4))
+    v.append(silinder(f'motor_{nama}', xm, cy - lebar / 2 - _p(0.022), z0 - _p(0.004), _p(0.008), _p(0.022),
+                      (0.06, 0.06, 0.07), roll=math.pi / 2, kasar=0.5))
     return v
 
 
@@ -157,15 +182,19 @@ def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: f
     atap = _p(PORTAL_ATAP)
     lebar_rumah = lb + 2 * dind
     z_atas = h + tb + atap
+    zp = z_lantai() + _p(PORTAL_PLINTH)           # atas plinth
     v = [
-        # dudukan bawah gelap: dari lantai sampai bawah bukaan
-        kotak(f'portal_dudukan_{nama}', xc, cy, h / 2, T, lebar_rumah, h, PORTAL_DUDUKAN),
+        # plinth gelap di lantai visual (A1) + panel bawah di antara dinding, di bawah bukaan
+        kotak(f'portal_dudukan_{nama}', xc, cy, z_lantai() + _p(PORTAL_PLINTH) / 2, T + _p(0.004),
+              lebar_rumah + _p(0.004), _p(PORTAL_PLINTH), PORTAL_DUDUKAN),
+        kotak(f'portal_panel_bawah_{nama}', xc, cy, (zp + h) / 2, T - _p(0.004), lb, h - zp, PORTAL_PANEL_BAWAH,
+              kasar=0.5),
         # dua dinding dan atap, putih
         kotak(f'portal_atap_{nama}', xc, cy, h + tb + atap / 2, T, lebar_rumah, atap, PORTAL_RUMAH, kasar=0.4),
     ]
     for i, s in enumerate((-1, 1)):
-        v.append(kotak(f'portal_dinding{i}_{nama}', xc, cy + s * (lb / 2 + dind / 2), (h + tb) / 2,
-                       T, dind, h + tb, PORTAL_RUMAH, kasar=0.4))
+        v.append(kotak(f'portal_dinding{i}_{nama}', xc, cy + s * (lb / 2 + dind / 2), (zp + h + tb) / 2,
+                       T, dind, h + tb - zp, PORTAL_RUMAH, kasar=0.4))
     # bingkai (sedikit menonjol dari kedua muka) lalu bukaan gelap (lebih menonjol lagi)
     bk = _p(0.006)
     v.append(kotak(f'portal_bingkai_{nama}', xc, cy, h + tb / 2, T + _p(0.004), lb + 2 * bk, tb + bk,
