@@ -12,7 +12,7 @@ Visualization Manager:
       Plane Cell Count: 40
       Color: 160; 160; 164
       Alpha: 0.35
-      Enabled: true
+      Enabled: false
     - Class: rviz_default_plugins/RobotModel
       Name: RobotModel
       Enabled: true
@@ -25,6 +25,12 @@ Visualization Manager:
       Show Names: false
       Show Arrows: true
       Marker Scale: 0.15
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Sel kerja
+      Enabled: true
+      Topic:
+        Value: /sel_rviz
+        Durability Policy: Transient Local
     - Class: rviz_default_plugins/MarkerArray
       Name: Meja dan kubus
       Enabled: true
@@ -39,7 +45,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Fixed Frame: world
-    Background Color: 48; 52; 58
+    Background Color: 150; 160; 170
   Name: root
   Tools:
     - Class: rviz_default_plugins/Interact
@@ -47,10 +53,10 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 0.95
-      Focal Point: {X: 0.14, Y: 0, Z: 0.05}
-      Pitch: 0.5
-      Yaw: -0.75
+      Distance: 1.6
+      Focal Point: {X: 0.0, Y: 0.05, Z: -0.03}
+      Pitch: 0.55
+      Yaw: -0.98
 Window Geometry:
   Height: 900
   Width: 1400

@@ -16,7 +16,11 @@
   <material name="vi_abu_gelap"><color rgba="${0.20*k_warna} ${0.21*k_warna} ${0.24*k_warna} 1"/></material>
   <material name="vi_hitam"><color rgba="${0.05*k_warna} ${0.05*k_warna} ${0.06*k_warna} 1"/></material>
   <material name="vi_emas"><color rgba="${0.86*k_warna} ${0.66*k_warna} ${0.16*k_warna} 1"/></material>
-  <material name="vi_abu_pelat"><color rgba="${0.36*k_warna} ${0.37*k_warna} ${0.40*k_warna} 1"/></material>
+  <!-- Pass visual kedua (A7): pangkal tampak hampir hitam di RViz (RViz memakai warna URDF apa adanya, tanpa
+       x1.25 Gazebo, dan muka depan/samping rumah pangkal tertutup panel abu gelap). Pelat dasar dan panel
+       akses dibuat abu sedang/terang; rumah pangkal tetap biru. -->
+  <material name="vi_abu_pelat"><color rgba="${0.50*k_warna} ${0.51*k_warna} ${0.54*k_warna} 1"/></material>
+  <material name="vi_abu_panel"><color rgba="${0.66*k_warna} ${0.67*k_warna} ${0.70*k_warna} 1"/></material>
 
   <!-- primitif visual. Silinder: sumbu z (bawaan), x (pitch pi/2), atau y (roll pi/2) -->
   <xacro:macro name="v_kotak" params="nama x y z sx sy sz mat">
@@ -68,9 +72,9 @@
     <!-- baut pelat dasar: 3 per sisi, di luar rumah pangkal -->
     <xacro:baut_pelat i="0"/>
     <xacro:v_kotak nama="panel_depan" x="${sisi_kotak/2 + 0.02*r_alas}" y="0" z="${0.55*tinggi_kotak}"
-                   sx="${0.04*r_alas}" sy="${0.8*sisi_kotak}" sz="${0.45*tinggi_kotak}" mat="vi_abu_gelap"/>
+                   sx="${0.04*r_alas}" sy="${0.8*sisi_kotak}" sz="${0.45*tinggi_kotak}" mat="vi_abu_panel"/>
     <xacro:v_kotak nama="panel_samping" x="0" y="${-sisi_kotak/2 - 0.02*r_alas}" z="${0.55*tinggi_kotak}"
-                   sx="${0.6*sisi_kotak}" sy="${0.04*r_alas}" sz="${0.45*tinggi_kotak}" mat="vi_abu_gelap"/>
+                   sx="${0.6*sisi_kotak}" sy="${0.04*r_alas}" sz="${0.45*tinggi_kotak}" mat="vi_abu_panel"/>
   </xacro:macro>
 
   <!-- Turet + rumah bahu (link1, berputar yaw). Sumbu bahu di z = L1, sejajar y -->

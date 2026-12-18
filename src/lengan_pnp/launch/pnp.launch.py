@@ -13,7 +13,7 @@ Argumen:
     kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: depan_miring (bawaan, seluruh sel), atas, samping,
                              meja, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
-    rviz:=true               RViz2 (rviz/pnp.rviz, ukuran tampilan dikali s) + penanda meja/kubus + jejak
+    rviz:=true               RViz2 (rviz/pnp.rviz, ukuran tampilan dikali s) + penanda meja/kubus + jejak + sel
                              ujung (node jejak_ujung; hapus: ros2 service call /jejak_ujung/reset std_srvs/srv/Empty)
     gui, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
@@ -108,7 +108,8 @@ def buat_rviz(context):
             Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
                  parameters=[{'use_sim_time': True}]),
             Node(package='lengan_pnp', executable='jejak_ujung', output='screen',
-                 parameters=[{'use_sim_time': True}])]
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='sel_rviz', output='screen', parameters=[{'sel': 'lantai'}])]
 
 
 def buat_gazebo(context):
