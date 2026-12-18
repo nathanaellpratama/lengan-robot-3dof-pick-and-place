@@ -200,6 +200,8 @@ def visual_konveyor() -> str:
         v += TP.visual_portal(nama, c[0] - u[0] / 2 if masuk else c[0] + u[0] / 2, -1 if masuk else 1,
                               c[1], u[1], u[2], SK.nilai('sisi_kubus'))
         sx, sy = s.stasiun
+        if masuk:                                 # malam D4: sensor fotolistrik di stasiun ambil (visual)
+            v += TP.visual_sensor(nama, sx, c[1], u[1], u[2])
         warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
         v.append(TL._kotak_visual(f'stasiun_{nama}', sx, sy, H_SABUK + _p(0.0002), TL.ZONA_SISI, LEBAR * 0.84,
                                   _p(0.0004), 0, warna))

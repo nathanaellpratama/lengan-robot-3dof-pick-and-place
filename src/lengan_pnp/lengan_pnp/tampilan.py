@@ -223,7 +223,120 @@ def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, 
                    PORTAL_BINGKAI, kasar=0.5, logam=0.4))
     v.append(silinder(f'motor_{nama}', xm, cy - lebar / 2 - _p(0.022), z0 - _p(0.004), _p(0.008), _p(0.022),
                       (0.06, 0.06, 0.07), roll=math.pi / 2, kasar=0.5))
+    v += detail_sabuk(nama, cx, cy, panjang, lebar, h, xs, xm)
     return v
+
+
+# --------------------------------------------------------------------------- detail konveyor (malam D4)
+GELAP_ALUR = (0.20, 0.21, 0.23)        # garis alur T-slot dan celah
+BIRU_MOTOR = (0.16, 0.30, 0.52)
+LENSA = (0.10, 0.45, 0.85)
+
+
+def _baut(nama, x, y, z, ukuran, arah='z', rgb=WARNA_BAUT):
+    """Kepala baut pustaka (k_baut, lebar kunci = ukuran meter) menghadap arah +z, +y, -y, +x, -x."""
+    rpy = {'z': (0, 0, 0), '+y': (-math.pi / 2, 0, 0), '-y': (math.pi / 2, 0, 0),
+           '+x': (0, math.pi / 2, 0), '-x': (0, -math.pi / 2, 0)}[arah]
+    return mesh(nama, 'k_baut', x, y, z, ukuran, ukuran, ukuran, rgb, *rpy, kasar=0.4, logam=0.3)
+
+
+def detail_sabuk(nama, cx, cy, panjang, lebar, h, xs, xm) -> list[str]:
+    """Detail bentuk konveyor (visual saja): alur T-slot di rangka dan kaki, pelat sambung + baut di tiap
+    sambungan kaki-rangka, penyetel kaki (mur + baut jangkar), pelat sudut palang, tutup ujung rol + baut,
+    rel pemandu samping dengan braket dan baut penyetel, penutup rantai dan kotak terminal motor,
+    penegang sabuk di ujung lain, jalur kabel, tepi sabuk. Semua di bawah permukaan sabuk (z = h) kecuali
+    rel pemandu (sampai h + 7 mm x s, di luar lebar kardus visual dan di luar jangkauan jari)."""
+    v = []
+    zl = z_lantai()
+    t_rangka, d_rangka, r_rol = _p(0.006), _p(0.016), _p(0.006)
+    z0, z1 = h - d_rangka, h + _p(0.0015)
+    t_kaki = _p(0.009)
+    zp = zl + 0.3 * (z0 - zl)
+    lebar_sabuk = lebar - 2 * t_rangka - _p(0.002)
+    yk = [cy + s * (lebar / 2 - t_kaki / 2) for s in (-1, 1)]
+    for i, s in enumerate((-1, 1)):
+        yo = cy + s * lebar / 2                       # muka luar rangka
+        arah = '+y' if s > 0 else '-y'
+        # alur T-slot: dua garis gelap di muka luar rangka
+        for j, dz in enumerate((-_p(0.004), _p(0.004))):
+            v.append(kotak(f'alur{i}{j}_{nama}', cx, yo + s * _p(0.0003), (z0 + z1) / 2 + dz, panjang * 0.995,
+                           _p(0.0006), _p(0.0014), GELAP_ALUR))
+        # tutup ujung rol (rumah bantalan) + baut di sumbu rol
+        for k, xr in enumerate((cx - panjang / 2 + r_rol, cx + panjang / 2 - r_rol)):
+            v.append(silinder(f'tutup_rol{k}{i}_{nama}', xr, yo + s * _p(0.0015), h - _p(0.0002) - r_rol,
+                              1.25 * r_rol, _p(0.003), ALUMINIUM_GELAP, roll=math.pi / 2, kasar=0.4, logam=0.4))
+            v.append(_baut(f'baut_rol{k}{i}_{nama}', xr, yo + s * _p(0.003), h - _p(0.0002) - r_rol, _p(0.004), arah))
+        # rel pemandu di atas tepi sabuk + braket + baut penyetel
+        yr = cy + s * (lebar / 2 - t_rangka - _p(0.0015))
+        v.append(kotak(f'rel_pemandu{i}_{nama}', cx, yr, h + _p(0.0045), panjang * 0.92, _p(0.002), _p(0.005),
+                       ALUMINIUM, kasar=0.35, logam=0.5))
+        for k in range(4):
+            xb = cx - 0.4 * panjang + k * 0.8 * panjang / 3
+            v.append(kotak(f'braket_rel{i}{k}_{nama}', xb, cy + s * (lebar / 2 - _p(0.003)), z1 + _p(0.0012),
+                           _p(0.006), _p(0.010), _p(0.0024), ALUMINIUM_GELAP, kasar=0.4, logam=0.4))
+            v.append(_baut(f'baut_rel{i}{k}_{nama}', xb, yo + s * _p(0.0012), z1 + _p(0.0012), _p(0.003), arah))
+        # tepi sabuk (strip gelap) di bawah permukaan sabuk
+        v.append(kotak(f'tepi_sabuk{i}_{nama}', cx, cy + s * (lebar_sabuk / 2 - _p(0.0015)), h - _p(0.00014),
+                       panjang - 2 * r_rol, _p(0.003), _p(0.0001), (0.08, 0.08, 0.09), kasar=0.9))
+    for k, xk in enumerate(xs):
+        for i, (y, s) in enumerate(zip(yk, (-1, 1))):
+            arah = '+y' if s > 0 else '-y'
+            yo = y + s * t_kaki / 2
+            # alur di muka luar kaki
+            v.append(kotak(f'alur_kaki{k}{i}_{nama}', xk, yo + s * _p(0.0003), (zl + z0) / 2, _p(0.0014),
+                           _p(0.0006), z0 - zl - _p(0.01), GELAP_ALUR))
+            # pelat sambung kaki-rangka + dua baut
+            v.append(kotak(f'pelat_sambung{k}{i}_{nama}', xk, cy + s * (lebar / 2 + _p(0.0006)), z0 + _p(0.002),
+                           _p(0.022), _p(0.0012), _p(0.016), ALUMINIUM_GELAP, kasar=0.4, logam=0.4))
+            for j, dx in enumerate((-_p(0.006), _p(0.006))):
+                v.append(_baut(f'baut_sambung{k}{i}{j}_{nama}', xk + dx, cy + s * (lebar / 2 + _p(0.0012)),
+                               z0 + _p(0.004), _p(0.0035), arah))
+            # penyetel kaki: mur besar + baut jangkar di pelat kaki
+            v.append(mesh(f'penyetel{k}{i}_{nama}', 'k_mur', xk, y, zl + _p(0.002), _p(0.013), _p(0.013),
+                          _p(0.006), ALUMINIUM_GELAP, kasar=0.4, logam=0.4))
+            v.append(_baut(f'jangkar{k}{i}_{nama}', xk + _p(0.008), y + _p(0.008), zl + _p(0.002), _p(0.004)))
+            # pelat sudut palang melintang (satu muka)
+            v.append(kotak(f'pelat_sudut{k}{i}_{nama}', xk + t_kaki * 0.4 + _p(0.0006), y - s * _p(0.008),
+                           zp + _p(0.008), _p(0.0012), _p(0.014), _p(0.014), ALUMINIUM_GELAP))
+    # penutup rantai (ujung penggerak) + kotak terminal + tutup kipas motor
+    xr = cx + (panjang / 2 - r_rol if xm > cx else -(panjang / 2 - r_rol))
+    yg = cy - lebar / 2 - _p(0.006)
+    v.append(kotak(f'penutup_rantai_{nama}', (xm + xr) / 2, yg, (z0 - _p(0.004) + h - r_rol) / 2,
+                   abs(xr - xm) + _p(0.018), _p(0.004), h - r_rol - z0 + _p(0.016), BIRU_MOTOR, kasar=0.5))
+    v.append(kotak(f'terminal_motor_{nama}', xm, cy - lebar / 2 - _p(0.022), z0 + _p(0.0055), _p(0.008),
+                   _p(0.008), _p(0.005), (0.06, 0.06, 0.07)))
+    v.append(silinder(f'kipas_motor_{nama}', xm, cy - lebar / 2 - _p(0.034), z0 - _p(0.004), _p(0.0075), _p(0.003),
+                      ALUMINIUM_GELAP, roll=math.pi / 2, kasar=0.6))
+    # penegang sabuk di ujung lain (kedua sisi): blok + batang ulir + mur
+    xt = cx - (panjang / 2 - _p(0.012) if xm > cx else -(panjang / 2 - _p(0.012)))
+    for i, s in enumerate((-1, 1)):
+        yo = cy + s * (lebar / 2 + _p(0.002))
+        v.append(kotak(f'penegang{i}_{nama}', xt, yo, h - r_rol, _p(0.016), _p(0.004), _p(0.008), ALUMINIUM_GELAP,
+                       kasar=0.4, logam=0.4))
+        v.append(silinder(f'ulir_penegang{i}_{nama}', xt + (1 if xm > cx else -1) * _p(0.012), yo, h - r_rol,
+                          _p(0.0012), _p(0.014), ALUMINIUM, pitch=math.pi / 2, kasar=0.3, logam=0.5))
+    # jalur kabel (kanal) di bawah rangka sisi motor
+    v.append(kotak(f'jalur_kabel_{nama}', cx, cy - lebar / 2 + _p(0.012), z0 - _p(0.006), panjang * 0.8, _p(0.012),
+                   _p(0.004), (0.25, 0.26, 0.28), kasar=0.6))
+    return v
+
+
+def visual_sensor(nama: str, sx: float, cy: float, lebar: float, h: float) -> list[str]:
+    """Sensor fotolistrik di stasiun ambil (hulu 30 mm x s): braket, badan, lensa menghadap melintang
+    sabuk, dan reflektor di sisi seberang. Di luar lebar sabuk, jauh dari jari gripper."""
+    x = sx - _p(0.03)
+    yo = cy - lebar / 2 - _p(0.004)
+    yr = cy + lebar / 2 + _p(0.003)
+    z = h + _p(0.0075)
+    return [
+        kotak(f'sensor_braket_{nama}', x, yo, h + _p(0.002), _p(0.008), _p(0.003), _p(0.010), ALUMINIUM_GELAP),
+        kotak(f'sensor_badan_{nama}', x, yo - _p(0.002), z, _p(0.008), _p(0.006), _p(0.010), (0.12, 0.12, 0.13)),
+        silinder(f'sensor_lensa_{nama}', x, yo + _p(0.0012), z, _p(0.0022), _p(0.0008), LENSA, roll=math.pi / 2,
+                 emisi=(0.05, 0.2, 0.4), kasar=0.2),
+        kotak(f'sensor_led_{nama}', x, yo - _p(0.002), z + _p(0.0052), _p(0.002), _p(0.002), _p(0.0006),
+              (1.0, 0.55, 0.05), emisi=(0.8, 0.4, 0.0)),
+        kotak(f'reflektor_{nama}', x, yr, z, _p(0.008), _p(0.0015), _p(0.008), (0.85, 0.15, 0.1), kasar=0.3),
+    ]
 
 
 def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: float, h: float,
