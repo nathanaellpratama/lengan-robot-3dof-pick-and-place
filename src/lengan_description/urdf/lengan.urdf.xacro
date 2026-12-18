@@ -5,6 +5,12 @@
        $(arg skala) (bawaan 1.0 = tahap 1-6). Ubah nilai di YAML, bukan di sini. -->
   <xacro:include filename="$(find lengan_description)/urdf/skala.xacro"/>
 
+  <!-- Tampilan (hanya <visual>): industri (bawaan, cabang visual) atau sederhana (silinder tahap 1-8).
+       Collision, inertial, dan joint SAMA untuk keduanya. -->
+  <xacro:arg name="tampilan" default="industri"/>
+  <xacro:property name="industri" value="${'$(arg tampilan)' == 'industri'}"/>
+  <xacro:include filename="$(find lengan_description)/urdf/visual_industri.xacro"/>
+
   <material name="abu"><color rgba="0.3 0.3 0.3 1"/></material>
   <material name="biru"><color rgba="0.1 0.4 0.8 1"/></material>
   <material name="oranye"><color rgba="0.95 0.55 0.1 1"/></material>
@@ -13,7 +19,8 @@
   <!-- Link silinder: sumbu sepanjang z (tegak) atau x (mendatar) -->
   <!-- col_mulai: panjang di pangkal yang tidak diberi collision (link1 tidak boleh
        bergesekan dengan lantai/pelat alas di Gazebo) -->
-  <xacro:macro name="link_silinder" params="name length radius mass material arah col_mulai:=0">
+  <!-- vis: blok berisi visual industri (dipakai bila tampilan:=industri; silinder lama bila sederhana) -->
+  <xacro:macro name="link_silinder" params="name length radius mass material arah **vis col_mulai:=0">
     <xacro:property name="pitch" value="${0 if arah == 'z' else pi/2}"/>
     <xacro:property name="cx" value="${0 if arah == 'z' else length/2}"/>
     <xacro:property name="cz" value="${length/2 if arah == 'z' else 0}"/>
@@ -23,11 +30,14 @@
     <xacro:property name="i_aksial" value="${mass*radius**2/2}"/>
     <xacro:property name="i_radial" value="${mass*(3*radius**2 + length**2)/12}"/>
     <link name="${name}">
+      <xacro:unless value="${industri}">
       <visual>
         <origin xyz="${cx} 0 ${cz}" rpy="0 ${pitch} 0"/>
         <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
         <material name="${material}"/>
       </visual>
+      </xacro:unless>
+      <xacro:insert_block name="vis"/>
       <collision>
         <origin xyz="${col_cx} 0 ${col_cz}" rpy="0 ${pitch} 0"/>
         <geometry><cylinder radius="${radius}" length="${col_len}"/></geometry>
@@ -50,11 +60,14 @@
 
   <!-- Alas tipis, menempel ke world -->
   <link name="base_link">
+    <xacro:unless value="${industri}">
     <visual>
       <origin xyz="0 0 ${t_alas/2}"/>
       <geometry><cylinder radius="${r_alas}" length="${t_alas}"/></geometry>
       <material name="abu"/>
     </visual>
+    </xacro:unless>
+    <xacro:if value="${industri}"><xacro:visual_pangkal/></xacro:if>
     <collision>
       <origin xyz="0 0 ${t_alas/2}"/>
       <geometry><cylinder radius="${r_alas}" length="${t_alas}"/></geometry>
@@ -67,9 +80,15 @@
     </inertial>
   </link>
 
-  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z" col_mulai="${col_mulai1}"/>
-  <xacro:link_silinder name="link2" length="${L2}" radius="${r2}" mass="${m2}" material="oranye" arah="x"/>
-  <xacro:link_silinder name="link3" length="${L3}" radius="${r3}" mass="${m3}" material="hijau" arah="x"/>
+  <xacro:link_silinder name="link1" length="${L1}" radius="${r1}" mass="${m1}" material="biru" arah="z" col_mulai="${col_mulai1}">
+    <vis><xacro:if value="${industri}"><xacro:visual_turet/></xacro:if></vis>
+  </xacro:link_silinder>
+  <xacro:link_silinder name="link2" length="${L2}" radius="${r2}" mass="${m2}" material="oranye" arah="x">
+    <vis><xacro:if value="${industri}"><xacro:visual_lengan_bawah/></xacro:if></vis>
+  </xacro:link_silinder>
+  <xacro:link_silinder name="link3" length="${L3}" radius="${r3}" mass="${m3}" material="hijau" arah="x">
+    <vis><xacro:if value="${industri}"><xacro:visual_lengan_depan/></xacro:if></vis>
+  </xacro:link_silinder>
 
   <!-- q1: yaw -->
   <joint name="joint1" type="revolute">

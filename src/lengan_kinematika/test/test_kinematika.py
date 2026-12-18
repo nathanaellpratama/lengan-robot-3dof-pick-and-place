@@ -33,7 +33,8 @@ def _path_xacro():
 
 def test_konstanta_sama_dengan_urdf():
     xacro = pytest.importorskip('xacro')
-    root = ET.fromstring(xacro.process_file(_path_xacro()).toxml())
+    # tampilan sederhana: visual = silinder fisik (visual industri hanya hiasan, lihat V10)
+    root = ET.fromstring(xacro.process_file(_path_xacro(), mappings={'tampilan': 'sederhana'}).toxml())
     sendi = {j.get('name'): j for j in root.iter('joint')}
     for i, nama in enumerate(['joint1', 'joint2', 'joint3']):
         lim = sendi[nama].find('limit')
@@ -49,6 +50,12 @@ def test_konstanta_sama_dengan_urdf():
         assert float(silinder(nama).get('radius')) == pytest.approx(r)
     assert float(silinder('base_link').get('length')) == pytest.approx(K.T_ALAS)
     assert float(silinder('link1').get('length')) == pytest.approx(K.L1)
+    # collision (sama untuk kedua tampilan) = jari-jari fisik
+    root_i = ET.fromstring(xacro.process_file(_path_xacro()).toxml())
+    link_i = {ln.get('name'): ln for ln in root_i.iter('link')}
+    for nama, r in (('link1', K.R1), ('link2', K.R2), ('link3', K.R3), ('base_link', K.R_ALAS)):
+        for lk in (link, link_i):
+            assert float(lk[nama].find('collision/geometry/cylinder').get('radius')) == pytest.approx(r)
 
 
 # ------------------------------------------------------------ FK
