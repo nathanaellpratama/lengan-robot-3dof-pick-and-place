@@ -67,14 +67,40 @@ def test_ukuran_portal_skala4_sesuai_prompt():
     assert TP.PORTAL_TEBAL * 4 == pytest.approx(0.4)
 
 
-def test_pagar_di_luar_sapuan_dan_tidak_menutupi_sabuk():
+def test_pagar_di_luar_sapuan_dengan_bukaan_sabuk():
+    # pass visual kedua A3: tiga sisi, sisi kiri/kanan dilalui sabuk lewat bukaan
     jangkau = K.JANGKAU_MAKS / SK.S + 0.03          # skala 1, + gripper
-    assert TP.PAGAR_Y > jangkau and TP.PAGAR_X > jangkau
-    # pagar samping (x = +-PAGAR_X, y dari PAGAR_Y_SAMPING) tidak menumpuk sabuk atas
-    for s in KV.sabuk().values():
-        c, u = s.kotak()
-        tepi = (c[1] + u[1] / 2) / SK.S
-        assert TP.PAGAR_Y_SAMPING > tepi
+    assert TP.PAGAR_Y > jangkau and TP.PAGAR_X > jangkau and -TP.PAGAR_Y_DEPAN > jangkau
+    a = SK.nilai('sisi_kubus') / SK.S
+    sabuk = list(KV.sabuk().values())
+    assert sorted({round(s.pusat[1] / SK.S, 5) for s in sabuk}) == pytest.approx(sorted(TP.SABUK_Y), abs=1e-5)
+    assert KV.LEBAR / SK.S == pytest.approx(TP.SABUK_LEBAR)
+    bays = TP.bay_pagar()
+    for sisi in ('kiri', 'kanan'):
+        bukaan = [(u0, u1) for u0, u1, j in bays[sisi] if j == 'bukaan']
+        assert len(bukaan) == 2
+        for s in sabuk:
+            c, u = s.kotak()
+            if (c[0] < 0) != (sisi == 'kiri'):
+                continue
+            x0, x1 = (c[0] - u[0] / 2) / SK.S, (c[0] + u[0] / 2) / SK.S
+            assert x0 < -TP.PAGAR_X < x1 or x0 < TP.PAGAR_X < x1      # pagar memotong sabuk
+            y0, y1 = (c[1] - u[1] / 2) / SK.S, (c[1] + u[1] / 2) / SK.S
+            assert any(b0 < y0 and y1 < b1 and b1 - b0 < 1.3 * (y1 - y0) for b0, b1 in bukaan)
+            # stasiun dan sapuan di dalam pagar, portal di luar
+            assert abs(s.stasiun[0]) / SK.S < TP.PAGAR_X
+            masuk = s.nama.startswith('masuk')
+            p0, p1 = TP.rentang_portal(c[0] - u[0] / 2 if masuk else c[0] + u[0] / 2, -1 if masuk else 1)
+            assert min(abs(p0), abs(p1)) / SK.S > TP.PAGAR_X
+    # palang atas bukaan di atas bukaan portal (2 x kubus di atas sabuk)
+    assert TP.BUKAAN_ATAS > TP.SABUK_ATAS + 2 * a
+    # tinggi pagar: sekitar 1.9 m x s/4 dan minimal 0.3 m x s/4 di atas titik tertinggi lengan
+    assert TP.Z_LENGAN_MAKS >= 0.2904
+    assert TP.PAGAR_TINGGI >= 1.9 / 4 and TP.PAGAR_TINGGI - TP.DALAM >= TP.Z_LENGAN_MAKS + 0.3 / 4 - 1e-12
+    # depan terbuka: tidak ada visual pagar di y < PAGAR_Y_DEPAN - 0.05 (skala 1)
+    for e in _visual(''.join(TP.visual_pagar())).findall('visual'):
+        y = float(e.find('pose').text.split()[1]) / SK.S
+        assert y > TP.PAGAR_Y_DEPAN - 0.05, e.get('name')
 
 
 def test_tekstur_cocok_geometri_dan_berkas():
@@ -84,7 +110,7 @@ def test_tekstur_cocok_geometri_dan_berkas():
 
 def subprocess_free_cek():
     gagal = 0
-    for nama, f in TX.TEKSTUR.items():
+    for nama, f in TX.semua_tekstur().items():
         data = TX.png(f())
         p = MEDIA / f'{nama}.png'
         gagal += not (p.exists() and p.read_bytes() == data and len(data) < TX.BATAS_BYTE)
@@ -92,7 +118,7 @@ def subprocess_free_cek():
 
 
 def test_jaring_beralpha_dan_lubang_tembus():
-    a = np.asarray(TX.jaring())[..., 3]
+    a = np.asarray(TX.jaring(10, 18))[..., 3]
     assert 0.3 < (a == 0).mean() < 0.9                 # sebagian besar lubang
 
 

@@ -43,14 +43,9 @@ PORTAL_MASUK = 0.004           # ujung sabuk masuk sejauh ini ke dalam rumah por
                                # berjarak 0.01 dari ujung luar sabuk; sisa celah 3 mm setelah tonjolan bukaan)
 PORTAL_TONJOL = 0.003          # bukaan gelap menonjol dari kedua muka rumah
 PORTAL_PLINTH = 0.008          # plinth gelap portal di lantai visual (A2)
-# sel kerja: garis bahaya (bujur sangkar), pagar di belakang (+y) dan dua sisi pendek
+# sel kerja: garis bahaya (bujur sangkar)
 BAHAYA_SETENGAH = 0.42
 BAHAYA_LEBAR = 0.02
-PAGAR_Y = 0.46                 # sisi belakang
-PAGAR_X = 0.625                # ujung kiri/kanan pagar belakang = letak pagar samping
-PAGAR_Y_SAMPING = 0.21         # pagar samping dari y ini sampai PAGAR_Y (tepi sabuk atas y = 0.183)
-PAGAR_PANEL = 0.25             # lebar satu panel jaring
-PAGAR_TINGGI = 0.45
 LANTAI_SISI = 6.0              # visual lantai (collision bidang tak terbatas, tidak berubah)
 # lantai visual diturunkan (pass visual kedua, A1). Permukaan sabuk TIDAK digeser (posisi ambil/letak);
 # yang turun hanya tampilan lantai sedalam DALAM, sehingga sabuk tampak setinggi meja kerja.
@@ -68,6 +63,22 @@ def kedalaman_lantai(sabuk_atas: float = SABUK_ATAS) -> float:
 DALAM = kedalaman_lantai()     # skala 1: 0.175 (s = 4: 0.70 m; sabuk 0.80 m di atas lantai baru)
 WARNA_PEDESTAL = (0.30, 0.32, 0.36)
 WARNA_BAUT = (0.62, 0.63, 0.66)
+# pagar (pass visual kedua, A3): tiga sisi, depan terbuka; ukuran skala 1
+PAGAR_Y = 0.46                 # sisi belakang
+PAGAR_X = 0.60                 # sisi kiri/kanan (di luar sapuan lengan 0.38, sebelum portal)
+PAGAR_Y_DEPAN = -0.40          # ujung depan sisi kiri/kanan (depan terbuka)
+PAGAR_PANEL = 0.24             # lebar panel sisi belakang (5 panel)
+Z_LENGAN_MAKS = 0.295          # titik tertinggi selubung visual lengan di atas z = 0 (68 run arsip: 0.2904)
+PAGAR_TINGGI = max(1.9 / 4, Z_LENGAN_MAKS + DALAM + 0.3 / 4)   # dari lantai baru (s = 4: 2.18 m)
+JARING_JARAK = 0.1 / 4         # jarak kawat (s = 4: 0.10 m)
+# sabuk yang menembus sisi kiri/kanan (dicek sama dengan konveyor.sabuk() oleh test_tampilan)
+SABUK_Y = (-0.13766, 0.13766)  # pusat y sabuk bawah/atas
+SABUK_LEBAR = 0.09
+BUKAAN_LEBAR = 1.2 * SABUK_LEBAR
+BUKAAN_ATAS = SABUK_ATAS + 2 * 0.03 + 0.01   # z (di atas z = 0) palang atas bukaan: sabuk + tinggi bukaan
+                                              # portal (2 x kubus) + 1 cm
+WARNA_JARING = (1, 1, 1)
+MERAH_ESTOP = (0.85, 0.05, 0.04)
 
 
 def material(rgb, tekstur: str | None = None, emisi=None, kasar: float = 0.7, logam: float = 0.0,
@@ -282,46 +293,137 @@ def rasio_garis_bahaya() -> float:
     return (2 * BAHAYA_SETENGAH + BAHAYA_LEBAR) / BAHAYA_LEBAR
 
 
-def _ruas_pagar(nama: str, a: tuple, b: tuple, n_panel: int, tiang_awal: bool, tiang_akhir: bool) -> list[str]:
-    """Pagar lurus dari a ke b (xy, skala 1): tiang + kaki pelat kuning, rel atas/tengah kuning,
-    panel jaring (bidang beralpha). Ukuran skala 1, dikali s di sini."""
-    ax, ay, bx, by = (_p(c) for c in (*a, *b))
-    L = math.hypot(bx - ax, by - ay)
-    ux, uy = (bx - ax) / L, (by - ay) / L
-    yaw = math.atan2(uy, ux)
-    H = _p(PAGAR_TINGGI)
-    t_tiang, t_rel = _p(0.012), _p(0.008)
-    zl = z_lantai()
-    v = []
-    for k in range(n_panel + 1):
-        if (k == 0 and not tiang_awal) or (k == n_panel and not tiang_akhir):
-            continue
-        f = k / n_panel
-        x, y = ax + f * (bx - ax), ay + f * (by - ay)
-        v.append(kotak(f'{nama}_tiang{k}', x, y, zl + H / 2, t_tiang, t_tiang, H, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-        v.append(kotak(f'{nama}_kaki{k}', x, y, zl + _p(0.0015), _p(0.032), _p(0.032), _p(0.003), KUNING_PAGAR,
-                       yaw=yaw, kasar=0.5))
-    xm, ym = (ax + bx) / 2, (ay + by) / 2
-    v.append(kotak(f'{nama}_rel_atas', xm, ym, zl + H - t_rel / 2, L, t_rel, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-    v.append(kotak(f'{nama}_rel_tengah', xm, ym, zl + 0.5 * H, L, t_rel * 0.8, t_rel, KUNING_PAGAR, yaw=yaw, kasar=0.5))
-    z0, z1 = zl + _p(0.02), zl + H - t_rel
-    for k in range(n_panel):
-        f = (k + 0.5) / n_panel
-        x, y = ax + f * (bx - ax), ay + f * (by - ay)
-        # bidang tegak: normal (0,1,0) pada yaw 0 -> sejajar ruas; sumbu u gambar = sepanjang ruas
-        v.append(bidang(f'{nama}_jaring{k}', x, y, (z0 + z1) / 2, L / n_panel - t_tiang, z1 - z0, (1, 1, 1),
-                        normal=(0, 1, 0), yaw=yaw, tekstur='jaring', kasar=0.6, dua_sisi=True))
-    return v
+def kunci_jaring(lebar: float, tinggi: float) -> str:
+    """Nama tekstur jaring untuk panel lebar x tinggi (skala 1): jumlah sel = ukuran / JARING_JARAK."""
+    return f'jaring_{max(1, round(lebar / JARING_JARAK))}x{max(1, round(tinggi / JARING_JARAK))}'
+
+
+def _jaring(nama, x, y, z, lebar, tinggi, yaw) -> str:
+    """Panel jaring tegak (skala 1 -> meter), bidang dua sisi beralpha; u gambar = sepanjang ruas."""
+    return bidang(nama, _p(x), _p(y), _p(z), _p(lebar), _p(tinggi), WARNA_JARING, normal=(0, 1, 0), yaw=yaw,
+                  tekstur=kunci_jaring(lebar, tinggi), kasar=0.6, logam=0.0, dua_sisi=True)
+
+
+def _kuning(nama, x, y, z, sx, sy, sz, yaw=0.0) -> str:
+    return kotak(nama, _p(x), _p(y), _p(z), _p(sx), _p(sy), _p(sz), KUNING_PAGAR, yaw=yaw, kasar=0.45, logam=0.2)
+
+
+def bay_pagar() -> dict[str, list[tuple]]:
+    """Ruas pagar per sisi: (awal, akhir, jenis) di sepanjang sisi (skala 1). jenis: jaring, bukaan, pintu.
+    Sisi kiri/kanan berjalan di y dari depan ke belakang; sisi belakang di x dari kiri ke kanan."""
+    b = BUKAAN_LEBAR / 2
+    yb, ya = SABUK_Y
+    samping = [(PAGAR_Y_DEPAN, yb - b, 'jaring'), (yb - b, yb + b, 'bukaan'), (yb + b, ya - b, 'jaring'),
+               (ya - b, ya + b, 'bukaan')]
+    n = round(2 * PAGAR_X / PAGAR_PANEL)
+    belakang = [(-PAGAR_X + k * 2 * PAGAR_X / n, -PAGAR_X + (k + 1) * 2 * PAGAR_X / n, 'jaring') for k in range(n)]
+    return {'kiri': samping + [(ya + b, PAGAR_Y, 'pintu')],
+            'kanan': samping + [(ya + b, PAGAR_Y, 'jaring')],
+            'belakang': belakang}
+
+
+def _titik(sisi: str, u: float) -> tuple[float, float, float]:
+    """(x, y, yaw) titik pada sisi pagar di koordinat sepanjang sisi u (skala 1)."""
+    if sisi == 'belakang':
+        return u, PAGAR_Y, 0.0
+    return (-PAGAR_X if sisi == 'kiri' else PAGAR_X), u, math.pi / 2
 
 
 def visual_pagar() -> list[str]:
-    """Pagar di belakang sel (y = +PAGAR_Y) dan dua sisi pendek yang tidak menutupi sabuk."""
-    n = round(2 * PAGAR_X / PAGAR_PANEL)
-    v = _ruas_pagar('pagar_belakang', (-PAGAR_X, PAGAR_Y), (PAGAR_X, PAGAR_Y), n, True, True)
-    m = max(1, round((PAGAR_Y - PAGAR_Y_SAMPING) / PAGAR_PANEL))
-    v += _ruas_pagar('pagar_kiri', (-PAGAR_X, PAGAR_Y_SAMPING), (-PAGAR_X, PAGAR_Y), m, True, False)
-    v += _ruas_pagar('pagar_kanan', (PAGAR_X, PAGAR_Y_SAMPING), (PAGAR_X, PAGAR_Y), m, True, False)
+    """Pagar tiga sisi (belakang, kiri, kanan; depan terbuka): tiang + kaki pelat kuning, rel atas,
+    rel tengah setinggi palang bukaan, panel jaring terang beralpha, bukaan persegi untuk dua sabuk di
+    tiap sisi samping (dengan palang atas), satu pintu (sisi kiri) dengan gagang dan sakelar pengaman,
+    dan tombol E-stop merah di tiang depan sisi kanan. Semua visual, ukuran skala 1 x s."""
+    zl = -DALAM                                   # skala 1
+    H = PAGAR_TINGGI
+    zt = zl + H                                   # atas pagar
+    zm = BUKAAN_ATAS                              # rel tengah / palang bukaan (di atas z = 0)
+    tt, tr = 0.012, 0.008                         # tiang, rel
+    v = []
+    tiang = set()
+    for sisi, bays in bay_pagar().items():
+        for k, (u0, u1, jenis) in enumerate(bays):
+            for u in (u0, u1):
+                x, y, _ = _titik(sisi, u)
+                kunci = (round(x, 6), round(y, 6))
+                if kunci not in tiang:
+                    tiang.add(kunci)
+                    n = len(tiang)
+                    v.append(_kuning(f'pagar_tiang{n}', x, y, zl + H / 2, tt, tt, H))
+                    v.append(_kuning(f'pagar_kaki{n}', x, y, zl + 0.0015, 0.032, 0.032, 0.003))
+            um = (u0 + u1) / 2
+            x, y, yaw = _titik(sisi, um)
+            L = u1 - u0
+            nm = f'pagar_{sisi}{k}'
+            v.append(_kuning(f'{nm}_rel_atas', x, y, zt - tr / 2, L, tr, tr, yaw))
+            lebar_panel = L - tt
+            if jenis == 'pintu':
+                v += _pintu(nm, sisi, u0, u1, zl, zt, tt, tr)
+                continue
+            v.append(_kuning(f'{nm}_rel_tengah', x, y, zm, L, tr, tr, yaw))
+            v.append(_jaring(f'{nm}_jaring_atas', x, y, (zm + tr / 2 + zt - tr) / 2, lebar_panel,
+                             zt - tr - zm - tr / 2, yaw))
+            if jenis == 'jaring':
+                v.append(_jaring(f'{nm}_jaring_bawah', x, y, (zl + 0.02 + zm - tr / 2) / 2, lebar_panel,
+                                 zm - tr / 2 - zl - 0.02, yaw))
+            else:                                  # bukaan: rel tengah = palang atas bukaan, bawah kosong
+                v.append(_kuning(f'{nm}_palang_bukaan', x, y, zm - tr, L, tr * 0.8, tr, yaw))
+    v += _estop()
     return v
+
+
+def _pintu(nm, sisi, u0, u1, zl, zt, tt, tr) -> list[str]:
+    """Pintu kecil di satu ruas: bingkai kuning sendiri, jaring, engsel, gagang, sakelar pengaman."""
+    v = []
+    g = 0.006                                     # celah bingkai pintu ke tiang
+    a0, a1 = u0 + tt / 2 + g, u1 - tt / 2 - g
+    z0, z1 = zl + 0.012, zt - tr - g
+    um = (a0 + a1) / 2
+    x, y, yaw = _titik(sisi, um)
+    tb = 0.008
+    v.append(_kuning(f'{nm}_pintu_atas', x, y, z1 - tb / 2, a1 - a0, tb, tb, yaw))
+    v.append(_kuning(f'{nm}_pintu_bawah', x, y, z0 + tb / 2, a1 - a0, tb, tb, yaw))
+    v.append(_kuning(f'{nm}_pintu_tengah', x, y, (z0 + z1) / 2, a1 - a0, tb * 0.8, tb, yaw))
+    for i, u in enumerate((a0 + tb / 2, a1 - tb / 2)):
+        xs, ys, _ = _titik(sisi, u)
+        v.append(_kuning(f'{nm}_pintu_sisi{i}', xs, ys, (z0 + z1) / 2, tb, tb, z1 - z0, yaw))
+    zc = (z0 + z1) / 2
+    for i, (za, zb) in enumerate(((z0 + tb, zc - tb * 0.4), (zc + tb * 0.4, z1 - tb))):
+        v.append(_jaring(f'{nm}_pintu_jaring{i}', x, y, (za + zb) / 2, a1 - a0 - 2 * tb, zb - za, yaw))
+    # engsel (dua silinder kecil) di sisi u1, gagang tegak di sisi u0 (menghadap ke luar sel)
+    luar = -1 if sisi == 'kiri' else 1
+    for i, ze in enumerate((z0 + 0.06, z1 - 0.06)):
+        xe, ye, _ = _titik(sisi, a1 + g / 2)
+        v.append(silinder(f'{nm}_engsel{i}', _p(xe), _p(ye), _p(ze), _p(0.004), _p(0.03), PORTAL_BINGKAI,
+                          kasar=0.3, logam=0.8))
+    xg, yg, _ = _titik(sisi, a0 + 0.03)
+    v.append(silinder(f'{nm}_gagang', _p(xg + luar * 0.012), _p(yg), _p(zc), _p(0.003), _p(0.06),
+                      PORTAL_BINGKAI, kasar=0.3, logam=0.8))
+    # sakelar pengaman pintu di tiang u0: kotak hitam + kepala kuning
+    xs, ys, _ = _titik(sisi, u0)
+    v.append(kotak(f'{nm}_sakelar', _p(xs + luar * 0.012), _p(ys), _p(zc + 0.03), _p(0.012), _p(0.018), _p(0.03),
+                   PANEL, kasar=0.5))
+    v.append(kotak(f'{nm}_sakelar_kepala', _p(xs + luar * 0.012), _p(ys), _p(zc + 0.05), _p(0.012), _p(0.018),
+                   _p(0.01), KUNING_PAGAR, kasar=0.4))
+    return v
+
+
+def kunci_jaring_dipakai() -> set[str]:
+    """Nama tekstur jaring yang dipakai visual_pagar (untuk tekstur.semua_tekstur)."""
+    import re
+    return set(re.findall(r'(jaring_\d+x\d+)\.png', ''.join(visual_pagar())))
+
+
+def _estop() -> list[str]:
+    """Tombol E-stop: kotak kuning di tiang depan sisi kanan, jamur merah menghadap ke depan (-y)."""
+    x, y = PAGAR_X, PAGAR_Y_DEPAN
+    z = -DALAM + 0.27
+    return [kotak('estop_kotak', _p(x), _p(y - 0.012), _p(z), _p(0.022), _p(0.014), _p(0.022), KUNING_PAGAR,
+                  kasar=0.45),
+            silinder('estop_jamur', _p(x), _p(y - 0.022), _p(z), _p(0.008), _p(0.006), MERAH_ESTOP,
+                     roll=math.pi / 2, emisi=(0.25, 0.0, 0.0), kasar=0.3),
+            silinder('estop_leher', _p(x), _p(y - 0.0175), _p(z), _p(0.005), _p(0.004), PANEL, roll=math.pi / 2,
+                     kasar=0.5)]
 
 
 def visual_sel() -> str:

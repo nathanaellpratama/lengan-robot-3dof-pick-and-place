@@ -28,7 +28,6 @@ BATAS_BYTE = 2 * 1024 * 1024        # aturan: < 2 MB per berkas
 
 # jumlah sel/pola per permukaan; dipakai juga oleh lingkungan.py agar ukuran pola cocok
 LANTAI_SEL = 48                      # garis grid per sisi lantai
-JARING_SEL = (12, 21)                # lubang jaring (lebar, tinggi) per panel pagar
 BAHAYA_GARIS = 43                    # pasang garis kuning-hitam per sisi garis bahaya
 SABUK_GARIS = 40                     # garis melintang per sabuk
 
@@ -62,15 +61,16 @@ def lantai(px_sel: int = 32) -> Image.Image:
     return Image.fromarray(_u8(rgb), 'RGB')
 
 
-def jaring(px_sel: int = 32, kawat: int = 4) -> Image.Image:
-    """Jaring kawat gelap; lubang transparan (alpha 0) untuk alpha test Gazebo."""
-    w, h = JARING_SEL[0] * px_sel, JARING_SEL[1] * px_sel
+def jaring(nx: int = 10, ny: int = 18, px_sel: int = 32, kawat: int = 2) -> Image.Image:
+    """Jaring kawat logam terang, nx x ny lubang; lubang transparan (alpha 0, alpha test Gazebo).
+    Pass visual kedua: kawat tipis (2/32 sel) dan terang, jarak 0.1 m x (s/4), supaya tidak gelap/moire."""
+    w, h = nx * px_sel, ny * px_sel
     x, y = np.arange(w), np.arange(h)
     m = (x[None, :] % px_sel < kawat) | (y[:, None] % px_sel < kawat)
     m[:, -kawat:] = True                       # tepi kanan dan bawah tertutup
     m[-kawat:, :] = True
     img = np.zeros((h, w, 4), np.uint8)
-    img[..., :3] = _u8((0.10, 0.10, 0.11))
+    img[..., :3] = _u8((0.80, 0.81, 0.83))
     img[..., 3] = np.where(m, 255, 0)
     return Image.fromarray(img, 'RGBA')
 
@@ -94,7 +94,17 @@ def sabuk(px: int = 32, lebar: int = 96) -> Image.Image:
     return Image.fromarray(_u8(rgb), 'RGB')
 
 
-TEKSTUR = {'lantai': lantai, 'jaring': jaring, 'bahaya': bahaya, 'sabuk': sabuk}
+TEKSTUR = {'lantai': lantai, 'bahaya': bahaya, 'sabuk': sabuk}
+
+
+def semua_tekstur() -> dict:
+    """TEKSTUR + satu jaring per ukuran panel pagar yang dipakai (tampilan.kunci_jaring)."""
+    from lengan_pnp import tampilan as TP
+    out = dict(TEKSTUR)
+    for k in sorted(TP.kunci_jaring_dipakai()):
+        nx, ny = (int(a) for a in k.split('_')[1].split('x'))
+        out[k] = (lambda nx=nx, ny=ny: jaring(nx, ny))
+    return out
 
 
 def png(img: Image.Image) -> bytes:
@@ -117,7 +127,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     folder = Path(a.tulis or a.cek)
     gagal = 0
-    for nama, f in TEKSTUR.items():
+    for nama, f in semua_tekstur().items():
         data = png(f())
         tujuan = folder / f'{nama}.png'
         if a.tulis:
