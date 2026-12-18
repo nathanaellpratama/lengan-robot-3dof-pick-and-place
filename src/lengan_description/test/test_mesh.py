@@ -75,3 +75,16 @@ def test_pangkal_dan_turet_dalam_kotak_lama(mesh):
     assert v[:, 2].min() >= 0.8 * BM.t_alas - 1e-9 and v[:, 2].max() <= 0.55 * BM.L1 + EPS
     t = _baca(mesh['turet_tiang'])
     assert np.all(np.abs(t[:, 0]) <= 0.9 * BM.r1 + EPS) and np.all(np.abs(t[:, 1]) <= 1.1 * BM.r1 + EPS)
+
+
+def test_normal_menghadap_keluar():
+    # setiap bagian tertutup (loft bertutup): volume bertanda positif dan normal STL = arah lilitan segitiga
+    for nama, buat in BM.BAGIAN.items():
+        v, f = buat()
+        assert BM.volume_bertanda(v, f) > 0, nama
+    for nama, data in BM.semua().items():
+        a = np.frombuffer(data[84:], dtype=[('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')])
+        tri = a['v'].astype(float)
+        c = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        ok = np.einsum('ij,ij->i', c, a['n'].astype(float)) >= 0
+        assert ok.all(), nama

@@ -82,15 +82,20 @@ WARNA_JARING = (1, 1, 1)
 MERAH_ESTOP = (0.85, 0.05, 0.04)
 
 
+# PBR sederhana (A6): semua visual memakai alur kerja metal (roughness/metalness). Tanpa peta lingkungan
+# (tidak ada cubemap buatan sendiri), permukaan logam tinggi tampil gelap karena tidak ada pantulan, jadi
+# metalness dibatasi; nilai `logam` pemanggil tetap menyatakan niat (aluminium > cat > plastik).
+LOGAM_MAKS = 0.35
+
+
 def material(rgb, tekstur: str | None = None, emisi=None, kasar: float = 0.7, logam: float = 0.0,
              dua_sisi: bool = False) -> str:
     s = f'{rgb[0]:.4g} {rgb[1]:.4g} {rgb[2]:.4g} 1'
     e = '' if emisi is None else f'<emissive>{emisi[0]:.4g} {emisi[1]:.4g} {emisi[2]:.4g} 1</emissive>'
     d = '<double_sided>true</double_sided>' if dua_sisi else ''
-    pbr = ''
-    if tekstur:
-        pbr = (f'<pbr><metal><albedo_map>{TX.path(tekstur)}</albedo_map><metalness>{logam}</metalness>'
-               f'<roughness>{kasar}</roughness></metal></pbr>')
+    peta = f'<albedo_map>{TX.path(tekstur)}</albedo_map>' if tekstur else ''
+    pbr = (f'<pbr><metal>{peta}<metalness>{min(logam, LOGAM_MAKS):.3g}</metalness>'
+           f'<roughness>{kasar:.3g}</roughness></metal></pbr>')
     return f'<material><ambient>{s}</ambient><diffuse>{s}</diffuse>{e}{d}{pbr}</material>'
 
 
@@ -454,15 +459,54 @@ def _estop() -> list[str]:
 
 
 def visual_sel() -> str:
-    """Semua visual tambahan untuk link `lantai`: garis bahaya, pagar, pedestal lengan."""
-    return ''.join(visual_garis_bahaya() + visual_pagar() + visual_pedestal())
+    """Semua visual tambahan untuk link `lantai`: garis bahaya, pagar, lampu kerja, pedestal lengan."""
+    return ''.join(visual_garis_bahaya() + visual_pagar() + visual_lampu_kerja() + visual_pedestal())
+
+
+# Cahaya pabrik (A6). Hanya matahari yang memberi bayangan (satu peta bayangan: murah); cahaya isi dan
+# ambient diturunkan agar bayangan lebih jelas, ditambah dua lampu sorot kerja (tanpa bayangan) dari
+# rumah lampu di tiang pagar belakang, warna sedikit hangat (lampu LED pabrik 4000 K).
+AMBIENT_SCENE = 0.30          # sebelumnya 0.45
+MATAHARI_DIFUS = 0.95         # sebelumnya 0.8 (world tahap 3; diganti hanya di world sel)
+MATAHARI_ARAH = (-0.45, 0.30, -0.84)   # sebelumnya (-0.5, 0.1, -0.9): bayangan jatuh ke depan-kanan
+ISI_DIFUS = 0.20              # lampu isi terarah (sebelumnya 0.28)
+PENGISI_DIFUS = 0.22          # lampu titik pengisi (sebelumnya 0.35)
+LAMPU_KERJA_U = (-0.36, 0.36)  # tiang pagar belakang (skala 1; tiang tiap PAGAR_PANEL dari -PAGAR_X)
+LAMPU_KERJA_TINGGI = 0.05     # di atas puncak pagar (skala 1)
+WARNA_LAMPU = (1.0, 0.96, 0.88)
 
 
 def lampu() -> str:
     """Lampu tambahan (tanpa bayangan); matahari world tahap 3 tetap satu-satunya pemberi bayangan."""
-    return (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
-            f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>0.28 0.28 0.30 1</diffuse>'
-            f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
+    out = (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
+           f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>{ISI_DIFUS} {ISI_DIFUS} {ISI_DIFUS * 1.05:.3g} 1</diffuse>'
+           f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
+    z = _p(-DALAM + PAGAR_TINGGI + LAMPU_KERJA_TINGGI)
+    for i, u in enumerate(LAMPU_KERJA_U):
+        c = ' '.join(f'{0.55 * w:.3g}' for w in WARNA_LAMPU)
+        out += (f'<light type="spot" name="lampu_kerja_{i}"><cast_shadows>false</cast_shadows>'
+                f'<pose>{_p(u)} {_p(PAGAR_Y - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
+                f'<specular>0.1 0.1 0.1 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction>'
+                f'<attenuation><range>{_p(2.5)}</range><constant>0.5</constant><linear>0.01</linear>'
+                f'<quadratic>0.0</quadratic></attenuation>'
+                f'<spot><inner_angle>0.5</inner_angle><outer_angle>1.1</outer_angle><falloff>1.0</falloff></spot>'
+                '</light>')
+    return out
+
+
+def visual_lampu_kerja() -> list[str]:
+    """Rumah lampu kerja di puncak tiang pagar belakang: lengan pendek + kotak lampu dengan muka bercahaya."""
+    out = []
+    z0 = -DALAM + PAGAR_TINGGI
+    for i, u in enumerate(LAMPU_KERJA_U):
+        x, y = u, PAGAR_Y
+        out.append(kotak(f'lampu_kerja_{i}_tiang', _p(x), _p(y), _p(z0 + 0.5 * LAMPU_KERJA_TINGGI), _p(0.006),
+                         _p(0.006), _p(LAMPU_KERJA_TINGGI), PORTAL_DUDUKAN, kasar=0.6))
+        out.append(kotak(f'lampu_kerja_{i}_rumah', _p(x), _p(y - 0.01), _p(z0 + LAMPU_KERJA_TINGGI), _p(0.06),
+                         _p(0.025), _p(0.016), PORTAL_DUDUKAN, kasar=0.5, logam=0.3))
+        out.append(kotak(f'lampu_kerja_{i}_muka', _p(x), _p(y - 0.0228), _p(z0 + LAMPU_KERJA_TINGGI), _p(0.052),
+                         _p(0.0008), _p(0.011), WARNA_LAMPU, emisi=WARNA_LAMPU, kasar=0.3))
+    return out
 
 
 # --------------------------------------------------------------------------- RViz (V5)

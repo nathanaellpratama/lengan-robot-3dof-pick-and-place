@@ -56,7 +56,18 @@ def loft(cincin: list[np.ndarray], tutup: bool = True) -> tuple[np.ndarray, np.n
         for j in range(k):
             j1 = (j + 1) % k
             f += [(n, a + j1, a + j), (n + 1, b + j, b + j1)]
-    return v, np.array(f)
+    f = np.array(f)
+    # arah segitiga konsisten di dalam satu loft; tanda keseluruhan bergantung arah cincin dan sumbu.
+    # Balik bila volume bertanda negatif, supaya normal STL menghadap KELUAR (pencahayaan benar)
+    if tutup and volume_bertanda(v, f) < 0:
+        f = f[:, ::-1]
+    return v, f
+
+
+def volume_bertanda(v: np.ndarray, f: np.ndarray) -> float:
+    """Volume bertanda permukaan tertutup (positif bila normal menghadap keluar)."""
+    t = v[f]
+    return float(np.einsum('ij,ij->i', t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
 
 
 def pas(potongan, selubung):

@@ -30,10 +30,13 @@ KAMERA_DARI = (0.62, -0.52, 0.40)
 KAMERA_KE = (0.12, 0.0, 0.07)
 # pose kamera bernama (cabang visual; skala 1, dikali s): (dari, ke). Ketiganya memuat seluruh sel
 # (sabuk, portal, pagar). Dipakai argumen launch kamera:=<nama> dan foto_visual.
+# Pass visual kedua (A6): sel kini lebih tinggi (lantai visual turun 0.175, pagar 0.545), jadi depan_miring
+# mundur dan naik (sasaran turun ke tengah tinggi sel), samping dari kanan ATAS portal (pose lama
+# (1.75, -0.62, 0.50) tertutup rumah portal keluar). Pose pass pertama ada di docs/laporan_visual2.md.
 POSE_KAMERA = {
-    'depan_miring': ((0.95, -1.40, 0.92), (0.0, 0.08, 0.04)),
+    'depan_miring': ((0.92, -1.48, 0.98), (0.0, 0.06, -0.05)),
     'atas': ((0.0, -0.02, 2.15), (0.0, 0.0, 0.0)),
-    'samping': ((1.75, -0.62, 0.50), (0.0, 0.05, 0.10)),
+    'samping': ((1.70, -0.30, 1.00), (0.0, 0.03, -0.02)),
     'meja': (KAMERA_DARI, KAMERA_KE),
 }
 KAMERA_GUI = 'depan_miring'            # pose awal jendela Gazebo (melihat seluruh sel)
@@ -154,16 +157,34 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
     plugins, n = re.subn(r'<camera_pose>.*?</camera_pose>', f'<camera_pose>{kamera}</camera_pose>', plugins)
     assert n == 1
     blok = (f'\n    <gui fullscreen="0">\n{plugins}\n    </gui>\n'
-            '    <scene><ambient>0.45 0.45 0.45 1</ambient><background>0.75 0.8 0.85 1</background>'
+            f'    <scene><ambient>{TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} 1</ambient>'
+            '<background>0.75 0.8 0.85 1</background>'
             '<shadows>true</shadows><grid>false</grid></scene>\n'
             f'    <light type="point" name="lampu_pengisi"><cast_shadows>false</cast_shadows>'
-            f'<pose>{_p(-0.6)} {_p(0.8)} {_p(1.5)} 0 0 0</pose><diffuse>0.35 0.35 0.35 1</diffuse>'
+            f'<pose>{_p(-0.6)} {_p(0.8)} {_p(1.5)} 0 0 0</pose>'
+            f'<diffuse>{TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} 1</diffuse>'
             f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
             '<linear>0.02</linear><quadratic>0.0</quadratic></attenuation></light>\n' + sensor_kamera)
     assert '<world name="lengan">' in dasar
     dasar = _lantai_industri(dasar)
+    dasar = _matahari(dasar)
     blok = blok.replace('<background>0.75 0.8 0.85 1</background>', '<background>0.70 0.74 0.78 1</background>')
     return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(), 1)
+
+
+def _matahari(dasar: str) -> str:
+    """Matahari world tahap 3 (satu-satunya pemberi bayangan) dibuat lebih terang dan lebih miring (A6),
+    hanya di world sel ini; berkas lengan_gazebo/worlds/lengan.sdf tidak diubah. Cahaya tidak ikut fisika."""
+    import re
+    i = dasar.index('<light type="directional" name="matahari">')
+    j = dasar.index('</light>', i)
+    m = dasar[i:j]
+    m, n1 = re.subn(r'<diffuse>.*?</diffuse>', f'<diffuse>{TP.MATAHARI_DIFUS} {TP.MATAHARI_DIFUS} '
+                    f'{TP.MATAHARI_DIFUS * 0.97:.3g} 1</diffuse>', m)
+    m, n2 = re.subn(r'<direction>.*?</direction>', '<direction>' + ' '.join(f'{v:g}' for v in TP.MATAHARI_ARAH)
+                    + '</direction>', m)
+    assert n1 == 1 and n2 == 1
+    return dasar[:i] + m + dasar[j:]
 
 
 def _lantai_industri(dasar: str) -> str:

@@ -164,3 +164,25 @@ def test_kardus_visual_lebih_besar_tanpa_menembus_telapak_dan_jari():
     assert z_atas_rel_tool0 < -SK.panjang(TP.TEBAL_TELAPAK)
     # jari visual tidak memotong kardus visual
     assert cfg['visual']['jarak_dalam_jari'] * SK.S > w
+
+
+def test_cahaya_satu_pemberi_bayangan_dan_pbr_terbatas():
+    # A6: hanya matahari yang memberi bayangan; lampu tambahan tanpa bayangan; metalness dibatasi
+    import re
+    from pathlib import Path
+    from ament_index_python.packages import get_package_share_directory
+    from lengan_pnp import tata_letak as TL
+    dasar = (Path(get_package_share_directory('lengan_gazebo')) / 'worlds' / 'lengan.sdf').read_text()
+    gui = '<!-- GUI plugins --><plugin><camera_pose>0 0 0 0 0 0</camera_pose></plugin>'
+    w = TL.sdf_world(dasar, gui, TL.pose_kamera(*TL.POSE_KAMERA['depan_miring']))
+    lampu = re.findall(r'<light .*?</light>', w, flags=re.S)
+    assert len(lampu) == 2 + len(TP.LAMPU_KERJA_U) + 1
+    bayang = [x for x in lampu if '<cast_shadows>true</cast_shadows>' in x]
+    assert len(bayang) == 1 and 'name="matahari"' in bayang[0]
+    # bagian fisika world (di luar <light>, <gui>, <scene>, dan visual lantai) tidak berubah
+    def fisika(t):
+        t = re.sub(r'<light .*?</light>|<gui .*?</gui>|<scene>.*?</scene>|<visual .*?</visual>', '', t, flags=re.S)
+        return re.sub(r'\s+', '', t)
+    assert fisika(w) == fisika(dasar)
+    for m in re.findall(r'<metalness>([^<]+)</metalness>', TP.visual_sel()):
+        assert float(m) <= TP.LOGAM_MAKS
