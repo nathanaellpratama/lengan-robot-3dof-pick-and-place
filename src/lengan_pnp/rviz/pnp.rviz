@@ -1,13 +1,17 @@
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
 Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz_default_plugins/Grid
       Name: Grid
       Cell Size: 0.05
-      Plane Cell Count: 20
+      Plane Cell Count: 40
+      Color: 160; 160; 164
+      Alpha: 0.35
       Enabled: true
     - Class: rviz_default_plugins/RobotModel
       Name: RobotModel
@@ -15,18 +19,27 @@ Visualization Manager:
       Description Source: Topic
       Description Topic:
         Value: /robot_description
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+      Show Names: false
+      Show Arrows: true
+      Marker Scale: 0.15
     - Class: rviz_default_plugins/MarkerArray
       Name: Meja dan kubus
       Enabled: true
       Topic:
         Value: /penanda_pnp
         Durability Policy: Transient Local
-    - Class: rviz_default_plugins/TF
-      Name: TF
-      Enabled: false
+    - Class: rviz_default_plugins/Marker
+      Name: Jejak ujung
+      Enabled: true
+      Topic:
+        Value: /jejak_ujung
   Enabled: true
   Global Options:
     Fixed Frame: world
+    Background Color: 48; 52; 58
   Name: root
   Tools:
     - Class: rviz_default_plugins/Interact

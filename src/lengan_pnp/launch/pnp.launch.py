@@ -13,7 +13,9 @@ Argumen:
     kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: depan_miring (bawaan, seluruh sel), atas, samping,
                              meja, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
-    gui, rviz, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
+    rviz:=true               RViz2 (rviz/pnp.rviz, ukuran tampilan dikali s) + penanda meja/kubus + jejak
+                             ujung (node jejak_ujung; hapus: ros2 service call /jejak_ujung/reset std_srvs/srv/Empty)
+    gui, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
 
 Alur start sama dengan lengan_gazebo/gazebo.launch.py + lengan_kontroler/kontrol.launch.py
@@ -28,7 +30,6 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
                             RegisterEventHandler)
-from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
@@ -97,6 +98,36 @@ def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
     return f
 
 
+def rviz_berskala(berkas: str) -> str:
+    """Salinan pnp.rviz dengan ukuran grid dan kamera orbit dikali s (berkas asli = skala 1)."""
+    import yaml
+    d = yaml.safe_load(open(berkas))
+    s = SK.S
+    for disp in d['Visualization Manager']['Displays']:
+        if disp.get('Class') == 'rviz_default_plugins/Grid':
+            disp['Cell Size'] = disp['Cell Size'] * s
+        if disp.get('Class') == 'rviz_default_plugins/TF':
+            disp['Marker Scale'] = disp.get('Marker Scale', 1.0) * s
+    v = d['Visualization Manager']['Views']['Current']
+    v['Distance'] = v['Distance'] * s
+    v['Focal Point'] = {k: x * s for k, x in v['Focal Point'].items()}
+    f = os.path.join(tempfile.mkdtemp(prefix='lengan_rviz_'), 'pnp.rviz')
+    yaml.safe_dump(d, open(f, 'w'), sort_keys=False)
+    return f
+
+
+def buat_rviz(context):
+    if LaunchConfiguration('rviz').perform(context) != 'true':
+        return []
+    berkas = os.path.join(get_package_share_directory('lengan_pnp'), 'rviz', 'pnp.rviz')
+    return [Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_berskala(berkas)], output='log',
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='jejak_ujung', output='screen',
+                 parameters=[{'use_sim_time': True}])]
+
+
 def buat_gazebo(context):
     foto = LaunchConfiguration('foto').perform(context)
     world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context),
@@ -114,7 +145,6 @@ def generate_launch_description():
     xacro_file = os.path.join(share, 'urdf', 'lengan_pnp.urdf.xacro')
     controllers = os.path.join(get_package_share_directory('lengan_kontroler'), 'config',
                                SK.berkas_kontroler())
-    rviz_file = os.path.join(share, 'rviz', 'pnp.rviz')
     gui = LaunchConfiguration('gui')
 
     robot_description = ParameterValue(Command([
@@ -137,11 +167,6 @@ def generate_launch_description():
                  arguments=['-topic', 'robot_description', '-name', 'lengan'])
     clock = Node(package='ros_gz_bridge', executable='parameter_bridge',
                  arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'])
-    rviz = Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_file], output='log',
-                parameters=[{'use_sim_time': True}], condition=IfCondition(LaunchConfiguration('rviz')))
-    penanda = Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
-                   parameters=[{'use_sim_time': True}],
-                   condition=IfCondition(LaunchConfiguration('rviz')))
 
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
@@ -161,7 +186,7 @@ def generate_launch_description():
                                           "(dari, ke; skala 1, dikali s)"),
         DeclareLaunchArgument('tambahan', default_value='',
                               description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
-        rviz, penanda, gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
+        OpaqueFunction(function=buat_rviz), gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
         RegisterEventHandler(OnProcessExit(target_action=spawn,
                                            on_exit=[OpaqueFunction(function=buat_spawner)])),
     ])
