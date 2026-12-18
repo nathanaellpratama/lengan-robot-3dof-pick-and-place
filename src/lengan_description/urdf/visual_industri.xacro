@@ -20,6 +20,8 @@
        x1.25 Gazebo, dan muka depan/samping rumah pangkal tertutup panel abu gelap). Pelat dasar dan panel
        akses dibuat abu sedang/terang; rumah pangkal tetap biru. -->
   <material name="vi_abu_pelat"><color rgba="${0.50*k_warna} ${0.51*k_warna} ${0.54*k_warna} 1"/></material>
+  <material name="vi_kuning"><color rgba="${0.95*k_warna} ${0.78*k_warna} ${0.10*k_warna} 1"/></material>
+  <material name="vi_logam"><color rgba="${0.70*k_warna} ${0.71*k_warna} ${0.74*k_warna} 1"/></material>
   <material name="vi_abu_panel"><color rgba="${0.66*k_warna} ${0.67*k_warna} ${0.70*k_warna} 1"/></material>
 
   <!-- primitif visual. Silinder: sumbu z (bawaan), x (pitch pi/2), atau y (roll pi/2) -->
@@ -45,9 +47,80 @@
       <material name="${mat}"/>
     </visual>
   </xacro:macro>
+  <!-- mesh pustaka kecil (malam D1, skrip/buat_mesh.py KECIL): satu berkas, banyak visual; ukuran satuan
+       dikali (sx, sy, sz) meter, sudah termasuk fp dari pemanggil -->
+  <xacro:macro name="v_kecil" params="nama jenis x y z sx sy sz mat r:=0 p:=0 yw:=0">
+    <visual name="${nama}">
+      <origin xyz="${x} ${y} ${z}" rpy="${r} ${p} ${yw}"/>
+      <geometry><mesh filename="package://lengan_description/meshes/${jenis}.stl" scale="${sx} ${sy} ${sz}"/></geometry>
+      <material name="${mat}"/>
+    </visual>
+  </xacro:macro>
   <!-- silinder sepanjang sumbu x dari x0 ke x1 -->
   <xacro:macro name="v_batang_x" params="nama x0 x1 r mat y:=0 z:=0">
     <xacro:v_silinder nama="${nama}" x="${(x0 + x1)/2}" y="${y}" z="${z}" r="${r}" l="${x1 - x0}" sumbu="x" mat="${mat}"/>
+  </xacro:macro>
+
+  <!-- Detail pangkal (malam D2): mur jangkar di sudut pelat, panel konektor belakang, pelat peringatan -->
+  <xacro:macro name="detail_pangkal">
+    <xacro:v_kecil nama="mur_jangkar_0" jenis="k_mur" x="${0.98*r_alas}" y="${0.98*r_alas}" z="${0.8*t_alas}" sx="${0.16*r_alas}" sy="${0.16*r_alas}" sz="${0.16*r_alas}" mat="vi_logam" r="0" p="0" yw="0"/>
+    <xacro:v_kecil nama="mur_jangkar_1" jenis="k_mur" x="${0.98*r_alas}" y="${-0.98*r_alas}" z="${0.8*t_alas}" sx="${0.16*r_alas}" sy="${0.16*r_alas}" sz="${0.16*r_alas}" mat="vi_logam" r="0" p="0" yw="0"/>
+    <xacro:v_kecil nama="mur_jangkar_2" jenis="k_mur" x="${-0.98*r_alas}" y="${0.98*r_alas}" z="${0.8*t_alas}" sx="${0.16*r_alas}" sy="${0.16*r_alas}" sz="${0.16*r_alas}" mat="vi_logam" r="0" p="0" yw="0"/>
+    <xacro:v_kecil nama="mur_jangkar_3" jenis="k_mur" x="${-0.98*r_alas}" y="${-0.98*r_alas}" z="${0.8*t_alas}" sx="${0.16*r_alas}" sy="${0.16*r_alas}" sz="${0.16*r_alas}" mat="vi_logam" r="0" p="0" yw="0"/>
+    <xacro:v_kotak nama="panel_konektor" x="${-sisi_kotak/2 - 0.02*r_alas}" y="${0}" z="${0.42*tinggi_kotak}" sx="${0.04*r_alas}" sy="${0.62*sisi_kotak}" sz="${0.34*tinggi_kotak}" mat="vi_abu_gelap"/>
+    <xacro:v_kecil nama="konektor_0" jenis="k_tutup_konektor" x="${-sisi_kotak/2 - 0.04*r_alas}" y="${-0.16*sisi_kotak}" z="${0.42*tinggi_kotak}" sx="${0.075*r_alas}" sy="${0.075*r_alas}" sz="${0.11*r_alas}" mat="vi_hitam" r="0" p="-1.5708" yw="0"/>
+    <xacro:v_kecil nama="konektor_1" jenis="k_tutup_konektor" x="${-sisi_kotak/2 - 0.04*r_alas}" y="${0.16*sisi_kotak}" z="${0.42*tinggi_kotak}" sx="${0.075*r_alas}" sy="${0.075*r_alas}" sz="${0.11*r_alas}" mat="vi_hitam" r="0" p="-1.5708" yw="0"/>
+    <xacro:v_kotak nama="pelat_peringatan" x="${0}" y="${sisi_kotak/2 + 0.012*r_alas}" z="${0.55*tinggi_kotak}" sx="${0.30*sisi_kotak}" sy="${0.024*r_alas}" sz="${0.30*tinggi_kotak}" mat="vi_kuning"/>
+    <xacro:v_kecil nama="piktogram_pangkal" jenis="k_segitiga" x="${0}" y="${sisi_kotak/2 + 0.032*r_alas}" z="${0.55*tinggi_kotak}" sx="${0.10*sisi_kotak}" sy="${0.10*sisi_kotak}" sz="${0.008*r_alas}" mat="vi_hitam" r="1.5708" p="0" yw="0"/>
+  </xacro:macro>
+
+  <!-- Detail turet dan bahu: garis sambungan cor, cincin baut di tutup bahu, kubah tutup, sirip motor -->
+  <xacro:macro name="detail_turet">
+    <xacro:v_silinder nama="garis_cor_turet" x="${0}" y="${0}" z="${(z_turet0 + 0.04*L1 + z_turet1)/2}" r="${1.365*r1}" l="${0.012*L1}" sumbu="z" mat="vi_abu_gelap"/>
+    <xacro:v_kecil nama="cincin_baut_bahu" jenis="k_cincin_baut8" x="${0}" y="${lebar_bahu/2 + 0.2*r1}" z="${L1}" sx="${0.62*r1}" sy="${0.62*r1}" sz="${0.62*r1}" mat="vi_abu_gelap" r="-1.5708" p="0" yw="0"/>
+    <xacro:v_silinder nama="kubah_tutup_bahu" x="${0}" y="${lebar_bahu/2 + 0.24*r1}" z="${L1}" r="${0.48*r1}" l="${0.08*r1}" sumbu="y" mat="vi_abu_pelat"/>
+    <xacro:v_silinder nama="sirip_motor_0" x="${0}" y="${-lebar_bahu/2 - 0.18*r1}" z="${L1}" r="${0.68*r1}" l="${0.06*r1}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_silinder nama="sirip_motor_1" x="${0}" y="${-lebar_bahu/2 - 0.42*r1}" z="${L1}" r="${0.68*r1}" l="${0.06*r1}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_silinder nama="sirip_motor_2" x="${0}" y="${-lebar_bahu/2 - 0.66*r1}" z="${L1}" r="${0.68*r1}" l="${0.06*r1}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_silinder nama="sirip_motor_3" x="${0}" y="${-lebar_bahu/2 - 0.90*r1}" z="${L1}" r="${0.68*r1}" l="${0.06*r1}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_silinder nama="sirip_motor_4" x="${0}" y="${-lebar_bahu/2 - 1.14*r1}" z="${L1}" r="${0.68*r1}" l="${0.06*r1}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_kecil nama="konektor_motor_bahu" jenis="k_tutup_konektor" x="${0}" y="${-lebar_bahu/2 - 0.95*r1}" z="${L1 + 0.55*r1}" sx="${0.14*r1}" sy="${0.14*r1}" sz="${0.2*r1}" mat="vi_hitam" r="0" p="0" yw="0"/>
+  </xacro:macro>
+
+  <!-- Detail lengan bawah: tutup motor siku, cincin baut, panel samping bergaris sambungan dan baut,
+       klem selang dengan braket, gland di kedua ujung selang -->
+  <xacro:macro name="detail_lengan_bawah">
+    <xacro:v_silinder nama="motor_siku" x="${L2}" y="${-1.45*r2 - 0.2*r2}" z="${0}" r="${0.6*r2}" l="${0.4*r2}" sumbu="y" mat="vi_hitam"/>
+    <xacro:v_kecil nama="cincin_baut_siku" jenis="k_cincin_baut6" x="${L2}" y="${1.45*r2}" z="${0}" sx="${0.62*r2}" sy="${0.62*r2}" sz="${0.62*r2}" mat="vi_abu_gelap" r="-1.5708" p="0" yw="0"/>
+    <visual name="gasket_panel_bawah"><origin xyz="${0.25*L2} ${-1.0785*r2} ${0}" rpy="0 0 0.0322615"/><geometry><box size="${0.23*L2} ${0.012*r2} ${1.06*r2}"/></geometry><material name="vi_hitam"/></visual>
+    <visual name="panel_bawah"><origin xyz="${0.25*L2} ${-1.0995*r2} ${0}" rpy="0 0 0.0322615"/><geometry><box size="${0.22*L2} ${0.03*r2} ${1.0*r2}"/></geometry><material name="vi_biru"/></visual>
+    <xacro:v_kecil nama="baut_panel_bawah_0" jenis="k_baut" x="${0.155*L2}" y="${-1.1452*r2}" z="${-0.38*r2}" sx="${0.09*r2}" sy="${0.09*r2}" sz="${0.09*r2}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_bawah_1" jenis="k_baut" x="${0.155*L2}" y="${-1.1452*r2}" z="${0.38*r2}" sx="${0.09*r2}" sy="${0.09*r2}" sz="${0.09*r2}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_bawah_2" jenis="k_baut" x="${0.345*L2}" y="${-1.0838*r2}" z="${-0.38*r2}" sx="${0.09*r2}" sy="${0.09*r2}" sz="${0.09*r2}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_bawah_3" jenis="k_baut" x="${0.345*L2}" y="${-1.0838*r2}" z="${0.38*r2}" sx="${0.09*r2}" sy="${0.09*r2}" sz="${0.09*r2}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <visual name="klem_selang_0"><origin xyz="${0.2300*L2} ${1.7200*r2} ${0.4273*r2}" rpy="0 -0.10351 0.23058"/><geometry><mesh filename="package://lengan_description/meshes/k_pita.stl" scale="${0.19*r2} ${0.19*r2} ${0.19*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+    <xacro:v_kotak nama="braket_selang_0" x="${0.2300*L2}" y="${1.2750*r2}" z="${0.4273*r2}" sx="${0.05*r2}" sy="${0.5500*r2}" sz="${0.12*r2}" mat="vi_abu_gelap"/>
+    <visual name="klem_selang_1"><origin xyz="${0.4190*L2} ${2.0548*r2} ${0.5794*r2}" rpy="0 -0.04432 0.09772"/><geometry><mesh filename="package://lengan_description/meshes/k_pita.stl" scale="${0.19*r2} ${0.19*r2} ${0.19*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+    <xacro:v_kotak nama="braket_selang_1" x="${0.4190*L2}" y="${1.4424*r2}" z="${0.5794*r2}" sx="${0.05*r2}" sy="${0.8848*r2}" sz="${0.12*r2}" mat="vi_abu_gelap"/>
+    <visual name="klem_selang_2"><origin xyz="${0.6010*L2} ${2.0548*r2} ${0.5794*r2}" rpy="0 0.04432 -0.09772"/><geometry><mesh filename="package://lengan_description/meshes/k_pita.stl" scale="${0.19*r2} ${0.19*r2} ${0.19*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+    <xacro:v_kotak nama="braket_selang_2" x="${0.6010*L2}" y="${1.4424*r2}" z="${0.5794*r2}" sx="${0.05*r2}" sy="${0.8848*r2}" sz="${0.12*r2}" mat="vi_abu_gelap"/>
+    <visual name="klem_selang_3"><origin xyz="${0.7900*L2} ${1.7200*r2} ${0.4273*r2}" rpy="0 0.10351 -0.23058"/><geometry><mesh filename="package://lengan_description/meshes/k_pita.stl" scale="${0.19*r2} ${0.19*r2} ${0.19*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+    <xacro:v_kotak nama="braket_selang_3" x="${0.7900*L2}" y="${1.2750*r2}" z="${0.4273*r2}" sx="${0.05*r2}" sy="${0.5500*r2}" sz="${0.12*r2}" mat="vi_abu_gelap"/>
+    <visual name="gland_selang_0"><origin xyz="${0.1600*L2} ${1.5500*r2} ${0.3500*r2}" rpy="0 1.67930 -2.89959"/><geometry><mesh filename="package://lengan_description/meshes/k_tutup_konektor.stl" scale="${0.24*r2} ${0.24*r2} ${0.3*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+    <visual name="gland_selang_1"><origin xyz="${0.8600*L2} ${1.5500*r2} ${0.3500*r2}" rpy="0 1.67930 -0.24200"/><geometry><mesh filename="package://lengan_description/meshes/k_tutup_konektor.stl" scale="${0.24*r2} ${0.24*r2} ${0.3*r2}"/></geometry><material name="vi_abu_gelap"/></visual>
+  </xacro:macro>
+
+  <!-- Detail lengan depan: panel samping dengan baut, cincin baut pergelangan (menghadap siku), pena pemandu flens -->
+  <xacro:macro name="detail_lengan_depan">
+    <visual name="gasket_panel_depan"><origin xyz="${0.15*L3} ${-1.2110*r3} ${0}" rpy="0 0 0.0499584"/><geometry><box size="${0.19*L3} ${0.012*r3} ${1.06*r3}"/></geometry><material name="vi_hitam"/></visual>
+    <visual name="panel_depan_link3"><origin xyz="${0.15*L3} ${-1.2320*r3} ${0}" rpy="0 0 0.0499584"/><geometry><box size="${0.18*L3} ${0.03*r3} ${1.0*r3}"/></geometry><material name="vi_biru"/></visual>
+    <xacro:v_kecil nama="baut_panel_depan_0" jenis="k_baut" x="${0.075*L3}" y="${-1.2845*r3}" z="${-0.38*r3}" sx="${0.09*r3}" sy="${0.09*r3}" sz="${0.09*r3}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_depan_1" jenis="k_baut" x="${0.075*L3}" y="${-1.2845*r3}" z="${0.38*r3}" sx="${0.09*r3}" sy="${0.09*r3}" sz="${0.09*r3}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_depan_2" jenis="k_baut" x="${0.225*L3}" y="${-1.2095*r3}" z="${-0.38*r3}" sx="${0.09*r3}" sy="${0.09*r3}" sz="${0.09*r3}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="baut_panel_depan_3" jenis="k_baut" x="${0.225*L3}" y="${-1.2095*r3}" z="${0.38*r3}" sx="${0.09*r3}" sy="${0.09*r3}" sz="${0.09*r3}" mat="vi_abu_gelap" r="1.5708" p="0" yw="0"/>
+    <xacro:v_kecil nama="cincin_baut_pergelangan" jenis="k_cincin_baut8" x="${0.9*L3}" y="${0}" z="${0}" sx="${1.0*r3}" sy="${1.0*r3}" sz="${1.0*r3}" mat="vi_abu_gelap" r="0" p="-1.5708" yw="0"/>
+    <xacro:v_silinder nama="pena_pemandu_0" x="${L3 + 0.04*r3}" y="${-0.62*r3}" z="${0}" r="${0.07*r3}" l="${0.08*r3}" sumbu="x" mat="vi_logam"/>
+    <xacro:v_silinder nama="pena_pemandu_1" x="${L3 + 0.04*r3}" y="${0.62*r3}" z="${0}" r="${0.07*r3}" l="${0.08*r3}" sumbu="x" mat="vi_logam"/>
   </xacro:macro>
 
   <!-- Pangkal (base_link, diam): pelat dasar + kotak besar (setinggi 0.55 L1, mendekati bahu) dengan panel akses -->
@@ -59,9 +132,9 @@
       <xacro:property name="sisi_b" value="${i // 3}"/>
       <xacro:property name="u_b" value="${(i % 3 - 1) * 0.8*r_alas}"/>
       <xacro:property name="v_b" value="${0.98*r_alas}"/>
-      <xacro:v_silinder nama="baut_${i}"
-                        x="${[v_b, -v_b, u_b, u_b][sisi_b]}" y="${[u_b, u_b, v_b, -v_b][sisi_b]}"
-                        z="${0.8*t_alas + 0.12*t_alas}" r="${0.07*r_alas}" l="${0.24*t_alas}" sumbu="z" mat="vi_abu_gelap"/>
+      <xacro:v_kecil nama="baut_${i}" jenis="k_baut"
+                     x="${[v_b, -v_b, u_b, u_b][sisi_b]}" y="${[u_b, u_b, v_b, -v_b][sisi_b]}"
+                     z="${0.8*t_alas}" sx="${0.13*r_alas}" sy="${0.13*r_alas}" sz="${0.13*r_alas}" mat="vi_abu_gelap"/>
       <xacro:baut_pelat i="${i + 1}"/>
     </xacro:if>
   </xacro:macro>
@@ -75,6 +148,7 @@
                    sx="${0.04*r_alas}" sy="${0.8*sisi_kotak}" sz="${0.45*tinggi_kotak}" mat="vi_abu_panel"/>
     <xacro:v_kotak nama="panel_samping" x="0" y="${-sisi_kotak/2 - 0.02*r_alas}" z="${0.55*tinggi_kotak}"
                    sx="${0.6*sisi_kotak}" sy="${0.04*r_alas}" sz="${0.45*tinggi_kotak}" mat="vi_abu_panel"/>
+    <xacro:detail_pangkal/>
   </xacro:macro>
 
   <!-- Turet + rumah bahu (link1, berputar yaw). Sumbu bahu di z = L1, sejajar y -->
@@ -94,6 +168,7 @@
                       sumbu="y" mat="vi_hitam"/>
     <xacro:v_silinder nama="tutup_motor_bahu" x="0" y="${-lebar_bahu/2 - 1.35*r1}" z="${L1}" r="${0.4*r1}"
                       l="${0.1*r1}" sumbu="y" mat="vi_abu_gelap"/>
+    <xacro:detail_turet/>
   </xacro:macro>
 
   <!-- Lengan bawah (link2, sumbu x dari bahu ke siku): meruncing, rumah siku membulat, selang kabel.
@@ -107,6 +182,7 @@
     <xacro:v_silinder nama="tutup_siku_kanan" x="${L2}" y="${-1.375*r2}" z="0" r="${0.9*r2}" l="${0.15*r2}"
                       sumbu="y" mat="vi_abu_gelap"/>
     <xacro:v_mesh nama="lengan_bawah_selang" mat="vi_hitam"/>
+    <xacro:detail_lengan_bawah/>
   </xacro:macro>
 
   <!-- Lengan depan (link3, sumbu x dari siku ke ujung): meruncing, pergelangan, flens dengan aksen emas.
@@ -116,5 +192,6 @@
     <xacro:v_batang_x nama="pergelangan" x0="${0.9*L3}" x1="${0.955*L3}" r="${1.05*r3}" mat="vi_abu_gelap"/>
     <xacro:v_batang_x nama="aksen_flens" x0="${0.955*L3}" x1="${0.968*L3}" r="${1.06*r3}" mat="vi_emas"/>
     <xacro:v_batang_x nama="flens" x0="${0.968*L3}" x1="${L3}" r="${0.95*r3}" mat="vi_abu_gelap"/>
+    <xacro:detail_lengan_depan/>
   </xacro:macro>
 </robot>
