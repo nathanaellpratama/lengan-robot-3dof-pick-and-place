@@ -11,6 +11,7 @@ import math
 
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import skala as SK
+from lengan_pnp import tampilan as TP
 
 _p = SK.panjang                        # ukuran di bawah = skala 1, dikali s
 SISI_KUBUS = SK.nilai('sisi_kubus')    # m (skala 1: 0.03)
@@ -30,7 +31,7 @@ KAMERA_KE = (0.12, 0.0, 0.07)
 WARNA_MEJA = (0.55, 0.42, 0.28)
 WARNA_AMBIL = (0.20, 0.70, 0.30)       # hijau
 WARNA_LETAK = (0.15, 0.40, 0.85)       # biru
-WARNA_KUBUS = (0.80, 0.10, 0.10)       # merah
+WARNA_KUBUS = TP.KARDUS                # kardus (cabang visual; sebelumnya merah)
 
 
 def yaw_titik(p) -> float:
@@ -48,7 +49,8 @@ def _warna(rgb):
 
 
 def sdf_kubus(massa: float, nama: str = NAMA_KUBUS) -> str:
-    """Kubus padat dinamis (collision kotak, gesekan bawaan) + PosePublisher pose model."""
+    """Kubus padat dinamis (collision kotak, gesekan bawaan) + PosePublisher pose model.
+    Tampilan kardus + lakban hanya visual (tampilan.visual_kardus); collision dan massa tetap."""
     if massa <= 0:
         raise ValueError('massa kubus harus > 0 (kasus 0 kg = tanpa objek)')
     a, i = SISI_KUBUS, massa * SISI_KUBUS**2 / 6
@@ -61,7 +63,7 @@ def sdf_kubus(massa: float, nama: str = NAMA_KUBUS) -> str:
         <inertia><ixx>{i}</ixx><iyy>{i}</iyy><izz>{i}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
       </inertial>
       <collision name="collision"><geometry><box><size>{a} {a} {a}</size></box></geometry></collision>
-      <visual name="visual"><geometry><box><size>{a} {a} {a}</size></box></geometry>{_warna(WARNA_KUBUS)}</visual>
+      {TP.visual_kardus(a)}
     </link>
     <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
       <publish_link_pose>false</publish_link_pose>
