@@ -33,6 +33,7 @@ setup(
         'tahap8 = lengan_pnp.tahap8:main',
         'regresi_visual = lengan_pnp.regresi_visual:main',
         'analisis_produksi = lengan_pnp.analisis_produksi:main',
+        'laporan_produksi = lengan_pnp.laporan_produksi:main',
         'foto_visual = lengan_pnp.foto_visual:main',
         'jejak_ujung = lengan_pnp.jejak_ujung:main',
         'sel_rviz = lengan_pnp.sel_rviz:main',
