@@ -38,6 +38,12 @@ POSE_KAMERA = {
     'atas': ((0.0, -0.02, 2.15), (0.0, 0.0, 0.0)),
     'samping': ((1.70, -0.30, 1.00), (0.0, 0.03, -0.02)),
     'meja': (KAMERA_DARI, KAMERA_KE),
+    # malam D8: pose dekat (bukan bawaan; pilih dengan kamera:=<nama> atau konveyor --kamera <nama>)
+    'dekat_lengan': ((0.10, -0.38, 0.18), (0.0, 0.0, 0.04)),
+    'dekat_gripper': ((0.40, -0.10, 0.16), (0.30, 0.0, 0.11)),     # gripper di HOME
+    'dekat_konveyor': ((-0.05, -0.40, 0.10), (-0.30, -0.14, -0.04)),
+    'dekat_portal': ((-0.62, -0.40, 0.12), (-0.88, -0.14, 0.0)),
+    'dekat_pagar': ((0.25, -0.85, 0.15), (0.60, -0.25, 0.0)),
 }
 KAMERA_GUI = 'depan_miring'            # pose awal jendela Gazebo (melihat seluruh sel)
 WARNA_MEJA = (0.55, 0.42, 0.28)

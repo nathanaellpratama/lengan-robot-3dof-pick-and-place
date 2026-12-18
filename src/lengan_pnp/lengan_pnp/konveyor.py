@@ -367,6 +367,8 @@ def main(argv=None):
     ap.add_argument('--foto', action='store_true', help='satu run dengan kamera virtual (tidak dipakai metrik)')
     ap.add_argument('--gui', action='store_true',
                     help='satu run dengan jendela Gazebo untuk ditonton (folder gui/, tidak dipakai metrik)')
+    ap.add_argument('--kamera', default=KAMERA,
+                    help='pose kamera awal --gui (nama tata_letak.POSE_KAMERA atau 6 angka skala 1)')
     ap.add_argument('--n', type=int, default=10)
     ap.add_argument('--kontroler', nargs='*', default=['pid_nominal', 'pid_tinggi', 'fuzzy'])
     ap.add_argument('--massa', nargs='*', type=float, default=[SK.massa(0.1), SK.massa(0.2)])
@@ -407,7 +409,7 @@ def main(argv=None):
         d = dunia(rk, a.massa[-1])
         d.pose_setiap = 5
         print(f'== GUI {a.kontroler[0]} {a.massa[-1]:g} kg: {rk.n} siklus, {rk.rencana.traj.durasi:.1f} s', flush=True)
-        MI.jalankan(rk.rencana, d, a.kontroler[0], f, 1, kamera=KAMERA, gui=True)
+        MI.jalankan(rk.rencana, d, a.kontroler[0], f, 1, kamera=a.kamera, gui=True)
         return 0
     if a.jalankan or a.hanya_hitung or a.foto:
         rk = None
