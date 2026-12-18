@@ -105,7 +105,26 @@ def sabuk(px: int = 32, lebar: int = 96) -> Image.Image:
     return Image.fromarray(_u8(rgb), 'RGB')
 
 
-TEKSTUR = {'lantai': lantai, 'bahaya': bahaya, 'sabuk': sabuk}
+def stiker(px: int = 96) -> Image.Image:
+    """Stiker kardus (malam D7, tanpa teks): putih, bingkai tipis, tiga garis abu (seperti baris cetak,
+    bukan huruf), pola batang seperti kode batang dari urutan tetap (bukan acak), kotak hitam kecil."""
+    img = np.full((px, px, 3), 0.96)
+    img[:2, :] = img[-2:, :] = img[:, :2] = img[:, -2:] = 0.55
+    for k, (y0, x1) in enumerate(((8, 70), (16, 54), (24, 62))):
+        img[y0:y0 + 4, 8:x1] = 0.55
+    img[8:28, 76:88] = 0.08
+    lebar = [2, 1, 1, 3, 1, 2, 1, 1, 2, 3, 1, 1, 2, 1, 3, 1, 2, 2, 1, 1, 3, 1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 1]
+    x = 8
+    for i, w in enumerate(lebar):
+        if x + w > px - 8:
+            break
+        if i % 2 == 0:
+            img[40:84, x:x + w * 2] = 0.05
+        x += w * 2
+    return Image.fromarray(_u8(img), 'RGB')
+
+
+TEKSTUR = {'lantai': lantai, 'bahaya': bahaya, 'sabuk': sabuk, 'stiker': stiker}
 
 
 def semua_tekstur() -> dict:

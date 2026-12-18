@@ -123,6 +123,23 @@ def test_jaring_beralpha_dan_lubang_tembus():
     assert 0.3 < (a == 0).mean() < 0.9                 # sebagian besar lubang
 
 
+def _rot(r, p, y):
+    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
+    rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+    ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+    return rz @ ry @ rx
+
+
+def _titik_stl(uri):
+    """Titik-titik mesh pustaka (n x 3) dari berkas STL sumber di lengan_description/meshes."""
+    p = Path(__file__).resolve().parents[2] / 'lengan_description' / 'meshes' / Path(uri).name
+    b = p.read_bytes()
+    n = int(np.frombuffer(b[80:84], np.uint32)[0])
+    rec = np.frombuffer(b[84:84 + 50 * n], np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]))
+    return rec['v'].reshape(-1, 3).astype(float)
+
+
 def test_kedalaman_lantai_dari_parameter():
     # pass visual kedua A1: lantai visual turun h, sabuk tidak bergeser
     assert TP.SABUK_ATAS * SK.S == pytest.approx(KV.H_SABUK)
@@ -135,6 +152,13 @@ def test_kedalaman_lantai_dari_parameter():
     for e in v.findall('visual'):
         x, y, z = (float(a) for a in e.find('pose').text.split()[:3])
         box = e.find('geometry/box/size')
+        uri = e.find('geometry/mesh/uri')
+        if uri is not None:                       # malam D7: mesh pustaka, batas z dari STL (skala + rotasi)
+            rpy = [float(a) for a in e.find('pose').text.split()[3:6]]
+            sk = np.array([float(a) for a in e.find('geometry/mesh/scale').text.split()])
+            zz = (_titik_stl(uri.text) * sk) @ _rot(*rpy).T
+            zs += [z + zz[:, 2].min(), z + zz[:, 2].max()]
+            continue
         h = float(box.text.split()[2]) if box is not None else float(e.find('geometry/cylinder/length').text)
         zs += [z - h / 2, z + h / 2]
     assert min(zs) == pytest.approx(TP.z_lantai())

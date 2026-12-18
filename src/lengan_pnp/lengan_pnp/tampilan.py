@@ -23,6 +23,7 @@ ALUMINIUM = (0.78, 0.79, 0.81)
 ALUMINIUM_GELAP = (0.52, 0.54, 0.57)
 SABUK_GELAP = (0.18, 0.18, 0.20)
 KARDUS = (0.60, 0.43, 0.25)
+KARDUS_GELAP = (0.42, 0.29, 0.16)     # alur lipatan kardus (malam D7)
 LAKBAN = (0.80, 0.67, 0.46)
 PORTAL_RUMAH = (0.90, 0.91, 0.92)
 PORTAL_BINGKAI = (0.42, 0.44, 0.47)
@@ -161,8 +162,23 @@ def visual_kardus(a: float) -> str:
     w, t = ukuran_kardus_visual(a)
     dz = (t - a) / 2
     e = w * 0.004                                   # lakban sedikit di luar badan, tanpa berkedip
-    return (kotak('visual', 0.0, 0.0, dz, w, w, t, KARDUS, kasar=0.95)
-            + kotak('lakban', 0.0, 0.0, dz, w + 2 * e, 0.24 * w, t + 2 * e, LAKBAN, kasar=0.5))
+    out = (kotak('visual', 0.0, 0.0, dz, w, w, t, KARDUS, kasar=0.95)
+           + kotak('lakban', 0.0, 0.0, dz, w + 2 * e, 0.24 * w, t + 2 * e, LAKBAN, kasar=0.5))
+    # malam D7: alur lipatan tutup di atas (dua garis sejajar lakban dekat tepi +-y, satu garis tengah
+    # tertutup lakban), garis lipatan tegak di keempat sudut, dan stiker persegi bergaris (tanpa teks)
+    # di muka +x dan -x di samping lakban. Semua setebal <= e di luar badan (tidak melewati lakban).
+    za = dz + t / 2
+    for i, sy in enumerate((-1, 1)):
+        out += kotak(f'lipatan{i}', 0.0, sy * (w / 2 - 0.10 * w), za + e * 0.25, w * 0.995, w * 0.012, e * 0.5,
+                     KARDUS_GELAP, kasar=1.0)
+    for i, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+        out += kotak(f'sudut{i}', sx * (w / 2 - w * 0.004), sy * (w / 2 - w * 0.004), dz, w * 0.012, w * 0.012,
+                     t * 0.98, KARDUS_GELAP, kasar=1.0)
+    sk = min(0.26 * w, 0.6 * t)
+    for i, sx in enumerate((1, -1)):               # dua stiker, simetri titik (muka +x dan -x)
+        out += kotak(f'stiker{i}', sx * (w / 2 + e * 0.5), sx * 0.27 * w, dz + 0.05 * t, e, sk, sk, (1, 1, 1),
+                     tekstur='stiker', kasar=0.6)
+    return out
 
 
 # --------------------------------------------------------------------------- konveyor (V3)
@@ -483,20 +499,35 @@ def visual_pedestal() -> list[str]:
         jarak = s_kolom / 2 + ls / 2
         v.append(kotak(f'pedestal_sirip{i}', dx * jarak, dy * jarak, zl + t_bawah + hs / 2, ls, ts, hs,
                        WARNA_PEDESTAL, yaw=yaw, kasar=0.5, logam=0.3))
-    # baut: empat di pelat bawah, empat di pelat atas
-    rb, hb = _p(0.0055), _p(0.005)
+    # malam D7: alas grout beton di bawah pelat bawah, baut jangkar (ujung ulir + mur + ring) dua per sisi
+    # pelat bawah, baut pelat atas dari mesh pustaka, pelat penutup kabel di satu sisi kolom
+    v.append(kotak('pedestal_grout', 0.0, 0.0, zl + _p(0.0006), s_bawah + _p(0.016), s_bawah + _p(0.016),
+                   _p(0.0012), (0.70, 0.70, 0.68), kasar=0.95))
+    z_atas_bawah = zl + t_bawah
+    d = s_bawah / 2 - _p(0.012)
     for i, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
-        d = s_bawah / 2 - _p(0.014)
-        v.append(silinder(f'pedestal_baut_bawah{i}', sx * d, sy * d, zl + t_bawah + hb / 2, rb, hb, WARNA_BAUT,
-                          kasar=0.3, logam=0.8))
-        d = s_atas / 2 - _p(0.009)
-        v.append(silinder(f'pedestal_baut_atas{i}', sx * d, sy * d, -t_atas - hb / 2, rb * 0.8, hb, WARNA_BAUT,
-                          kasar=0.3, logam=0.8))
+        for j, (x, y) in enumerate(((sx * d, sy * d * 0.45), (sx * d * 0.45, sy * d))):   # dua per sudut
+            nm = f'pedestal_jangkar{i}{j}'
+            v.append(silinder(f'{nm}_ring', x, y, z_atas_bawah + _p(0.0005), _p(0.0075), _p(0.001), WARNA_BAUT,
+                              kasar=0.35, logam=0.7))
+            v.append(mesh(f'{nm}_mur', 'k_mur', x, y, z_atas_bawah + _p(0.001), _p(0.011), _p(0.011), _p(0.005),
+                          WARNA_BAUT, kasar=0.35, logam=0.7))
+            v.append(silinder(f'{nm}_ulir', x, y, z_atas_bawah + _p(0.0075), _p(0.0028), _p(0.006), WARNA_BAUT,
+                              kasar=0.3, logam=0.8))
+        dd = s_atas / 2 - _p(0.009)
+        v.append(mesh(f'pedestal_baut_atas{i}', 'k_baut', sx * dd, sy * dd, -t_atas, _p(0.009), _p(0.009),
+                      -_p(0.004), WARNA_BAUT, kasar=0.3, logam=0.8))
+    v.append(kotak('pedestal_tutup_kabel', -s_kolom / 2 - _p(0.001), 0.0, zl + t_bawah + tinggi * 0.35, _p(0.002),
+                   _p(0.05), _p(0.07), (0.24, 0.26, 0.29), kasar=0.5, logam=0.3))
+    for i, (dy, dz) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
+        v.append(_baut(f'pedestal_tutup_baut{i}', -s_kolom / 2 - _p(0.002), dy * _p(0.02),
+                       zl + t_bawah + tinggi * 0.35 + dz * _p(0.03), _p(0.004), '-x'))
     return v
 
 
 def visual_garis_bahaya() -> list[str]:
-    """Bujur sangkar garis kuning-hitam di lantai di sekeliling sel (empat bidang tipis)."""
+    """Bujur sangkar garis kuning-hitam di lantai di sekeliling sel (empat bidang tipis), bertepi hitam
+    tipis di kedua sisi (malam D7), ditambah sambungan muai lantai (garis gelap tiap SAMBUNGAN_JARAK)."""
     hb, wb = _p(BAHAYA_SETENGAH), _p(BAHAYA_LEBAR)
     L = 2 * hb + wb
     v = []
@@ -504,6 +535,33 @@ def visual_garis_bahaya() -> list[str]:
                                          (-hb, 0, math.pi / 2, 1), (hb, 0, -math.pi / 2, 1))):
         v.append(bidang(f'bahaya{i}', x, y, z_lantai() + _p(0.0003 + 0.0001 * dz), L, wb, (1, 1, 1), yaw=yaw,
                         tekstur='bahaya', kasar=0.6))
+    # tepi: satu bidang gelap sedikit lebih lebar di bawah garis (tampak sebagai pinggiran 2 mm x s)
+    te = _p(BAHAYA_TEPI)
+    for i, (x, y, yaw) in enumerate(((0, -hb, 0), (0, hb, math.pi), (-hb, 0, math.pi / 2), (hb, 0, -math.pi / 2))):
+        v.append(bidang(f'bahaya_tepi{i}', x, y, z_lantai() + _p(0.0002), L + 2 * te, wb + 2 * te,
+                        (0.08, 0.08, 0.08), yaw=yaw, kasar=0.7))
+    v += visual_sambungan_lantai()
+    return v
+
+
+SAMBUNGAN_JARAK = 0.75         # skala 1 (s = 4: 3 m), sambungan muai beton
+SAMBUNGAN_LEBAR = 0.0015       # skala 1 (s = 4: 6 mm)
+BAHAYA_TEPI = 0.0015
+
+
+def visual_sambungan_lantai() -> list[str]:
+    """Garis sambungan muai lantai (gelap) di seluruh lantai visual, di bawah garis bahaya."""
+    v = []
+    L = _p(LANTAI_SISI)
+    n = int(LANTAI_SISI / 2 / SAMBUNGAN_JARAK)
+    for k in range(-n, n + 1):
+        c = _p(k * SAMBUNGAN_JARAK + SAMBUNGAN_JARAK / 2)
+        if abs(c) >= L / 2:
+            continue
+        for i, yaw in enumerate((0.0, math.pi / 2)):
+            x, y = (0.0, c) if i == 0 else (c, 0.0)
+            v.append(bidang(f'sambungan{i}_{k + n}', x, y, z_lantai() + _p(0.0001), L, _p(SAMBUNGAN_LEBAR),
+                            (0.30, 0.30, 0.31), yaw=yaw, kasar=0.95))
     return v
 
 
