@@ -201,3 +201,21 @@ def test_visual4_sel_aktif_hanya_di_terus():
     blok = PJ.sel_aktif()
     assert blok.count('<sabuk>') == 4 and 'menara_kanan menara_kiri' in blok
     assert '<sel_aktif>' not in KV.visual_konveyor()
+
+
+def test_visual4_sabuk_bergerak_hanya_terus_tanpa_collision():
+    import xml.etree.ElementTree as ET
+    lama = KV.visual_konveyor()
+    assert 'garis_' not in lama
+    root = ET.fromstring('<w>' + KV.visual_konveyor(terus=True) + '</w>')
+    garis = [m for m in root.findall('model') if m.get('name').startswith('garis_')]
+    assert len(garis) == 4
+    for m in garis:
+        nama = m.get('name')[len('garis_'):]
+        g = KV.garis_sabuk(nama)
+        assert m.find('static') is None and m.find('link/gravity').text == 'false'
+        assert not list(m.iter('collision'))
+        assert len(m.findall('link/visual')) == g['n']
+        # rusuk menutupi tepat panjang sabuk visual di antara pusat rol (n periode)
+        c, u = KV.sabuk()[nama].kotak_terus()
+        assert g['n'] * g['periode'] == pytest.approx(u[0] - 2 * KV._p(0.006))

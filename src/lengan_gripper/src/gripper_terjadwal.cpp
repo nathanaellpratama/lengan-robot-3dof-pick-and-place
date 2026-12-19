@@ -503,7 +503,6 @@ private:
 
   void perbarui_sel(double t, uint64_t it, EntityComponentManager &_ecm)
   {
-    (void)t;
     // laju sabuk = perintah gerak objek yang berada di wilayah sabuk itu (langkah ini)
     for (auto &s : sabuk_) s.v = 0.0;
     for (auto &k : kejadian_) {
@@ -511,9 +510,20 @@ private:
       auto it_o = objek_.find(k.objek);
       if (it_o == objek_.end()) continue;
       auto p = gz::sim::worldPose(it_o->second.model, _ecm).Pos();
+      // laju nyata objek pada langkah terakhir (gesekan membuat laju efektif sedikit di bawah perintah);
+      // perintah dipakai bila belum ada pose sebelumnya atau objek baru dipindah (teleport)
+      double v = k.v_perintah.X();
+      auto il = x_lalu_.find(k.objek);
+      if (il != x_lalu_.end() && t_lalu_ >= 0.0 && t > t_lalu_) {
+        const double vu = (p.X() - il->second) / (t - t_lalu_);
+        if (vu * v >= 0.0 && std::abs(vu) <= 1.5 * std::abs(v) + 1e-9) v = vu;
+      }
       for (auto &s : sabuk_)
-        if (p.X() >= s.x0 && p.X() <= s.x1 && std::abs(p.Y() - s.y) <= s.lebar / 2) s.v = k.v_perintah.X();
+        if (p.X() >= s.x0 && p.X() <= s.x1 && std::abs(p.Y() - s.y) <= s.lebar / 2) s.v = v;
     }
+    for (auto &[nama, o] : objek_)
+      if (o.model != kNullEntity) x_lalu_[nama] = gz::sim::worldPose(o.model, _ecm).Pos().X();
+    t_lalu_ = t;
     for (auto &s : sabuk_) {
       // sabuk bergerak: model rusuk dibawa dengan laju sabuk, dikembalikan satu periode (pola periodik)
       if (!s.garis.empty()) {
@@ -668,6 +678,8 @@ private:
   Entity link_lengan_{kNullEntity};
   std::vector<Entity> sendi_;
   std::map<std::string, Objek> objek_;
+  std::map<std::string, double> x_lalu_;   // sabuk bergerak: x objek langkah lalu
+  double t_lalu_{-1.0};
   std::ofstream f_kejadian_, f_pose_;
   uint64_t baris_{0};
   // sel aktif (tampilan)

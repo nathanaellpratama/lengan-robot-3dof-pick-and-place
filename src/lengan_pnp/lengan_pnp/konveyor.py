@@ -65,9 +65,34 @@ class Sabuk:
         return self.kotak()
 
 
+# sabuk bergerak (poles visual4 E3, hanya --terus): rusuk melintang di model visual terpisah (tanpa collision,
+# tanpa gravitasi) yang dibawa plugin G2 dengan laju perintah `gerak` objek di sabuk itu dan dikembalikan satu
+# periode setiap kali bergeser satu periode. Rusuk menutupi tepat panjang sabuk visual (di antara pusat kedua
+# rol), sehingga rusuk muncul dan hilang tepat di tepi rol (seperti melingkari rol), bukan di tengah sabuk.
+GARIS_PERIODE = 0.03                     # skala 1, periode sasaran (dibulatkan agar panjang = n periode)
+GARIS_TEBAL = 0.0047                     # skala 1, tebal rusuk searah sabuk (5/32 periode, seperti tekstur)
+WARNA_GARIS = (0.012, 0.012, 0.013)      # setara linear garis tekstur sabuk 0.11 (sRGB)
+
+
 def garis_sabuk(nama):
-    """Model rusuk sabuk bergerak (langkah E3); None = tanpa sabuk bergerak."""
-    return None
+    """dict(model, periode, x0, n, cy, z, lebar) model rusuk sabuk `nama` (mode --terus)."""
+    c, u = sabuk()[nama].kotak_terus()
+    r_rol = _p(0.006)
+    x0, x1 = c[0] - u[0] / 2 + r_rol, c[0] + u[0] / 2 - r_rol
+    n = max(2, round((x1 - x0) / _p(GARIS_PERIODE)))
+    lebar_sabuk = u[1] - 2 * _p(0.006) - _p(0.002)
+    z = H_SABUK - _p(0.0002) + _p(Z_GARIS_SABUK) / 2
+    return {'model': f'garis_{nama}', 'periode': (x1 - x0) / n, 'x0': x0, 'n': n, 'cy': c[1], 'z': z,
+            'lebar': 0.96 * lebar_sabuk}
+
+
+def sdf_garis(nama) -> str:
+    g = garis_sabuk(nama)
+    v = ''.join(TP.kotak(f'garis_{nama}_{k}', k * g['periode'], 0.0, 0.0, _p(GARIS_TEBAL), g['lebar'],
+                         _p(Z_GARIS_SABUK), WARNA_GARIS, kasar=0.8) for k in range(g['n']))
+    return (f'<model name="{g["model"]}"><pose>{g["x0"]!r} {g["cy"]!r} {g["z"]!r} 0 0 0</pose>'
+            f'<link name="l"><gravity>false</gravity><inertial><mass>1</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy>'
+            f'<izz>0.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>{v}</link></model>')
 
 
 def stasiun(nama) -> tuple:
@@ -196,7 +221,7 @@ def dunia(rk: RencanaKonveyor, massa: float) -> MI.Dunia:
     return d
 
 
-def visual_konveyor() -> str:
+def visual_konveyor(terus: bool = False) -> str:
     """Model statis: kotak sabuk (collision, TIDAK berubah) + tampilan (visual saja, cabang visual):
     rangka aluminium, kaki, rel, rol, sabuk bergaris statis, portal di ujung luar, penanda stasiun."""
     v, col = [], []
@@ -204,7 +229,7 @@ def visual_konveyor() -> str:
         c, u = s.kotak()
         col.append(f'<collision name="c_{nama}"><pose>{c[0]!r} {c[1]!r} {c[2]!r} 0 0 0</pose>'
                    f'<geometry><box><size>{u[0]!r} {u[1]!r} {u[2]!r}</size></box></geometry></collision>')
-        v += TP.visual_sabuk(nama, c[0], c[1], u[0], u[1], u[2])
+        v += TP.visual_sabuk(nama, c[0], c[1], u[0], u[1], u[2], bergaris=not terus)
         masuk = nama.startswith('masuk')          # masuk: ujung luar di kiri (-x); keluar: di kanan
         v += TP.visual_portal(nama, c[0] - u[0] / 2 if masuk else c[0] + u[0] / 2, -1 if masuk else 1,
                               c[1], u[1], u[2], SK.nilai('sisi_kubus'))
@@ -212,8 +237,11 @@ def visual_konveyor() -> str:
         if masuk:                                 # malam D4: sensor fotolistrik di stasiun ambil (visual)
             v += TP.visual_sensor(nama, sx, c[1], u[1], u[2])
         v += visual_pad(nama)
-    return (f'<model name="konveyor"><static>true</static><link name="link">'
-            + ''.join(col) + ''.join(v) + '</link></model>')
+    out = (f'<model name="konveyor"><static>true</static><link name="link">'
+           + ''.join(col) + ''.join(v) + '</link></model>')
+    if terus:
+        out += ''.join(sdf_garis(nama) for nama in STASIUN)
+    return out
 
 
 # ------------------------------------------------------------------ pad stasiun (poles visual4 E1)

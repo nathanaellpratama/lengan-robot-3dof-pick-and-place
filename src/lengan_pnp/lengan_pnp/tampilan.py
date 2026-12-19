@@ -22,6 +22,7 @@ _p = SK.panjang
 ALUMINIUM = (0.78, 0.79, 0.81)
 ALUMINIUM_GELAP = (0.52, 0.54, 0.57)
 SABUK_GELAP = (0.18, 0.18, 0.20)
+SABUK_POLOS = (0.037, 0.037, 0.040)     # --terus (E3): setara linear tekstur sabuk 0.21 (sRGB)
 KARDUS = (0.60, 0.43, 0.25)
 KARDUS_GELAP = (0.42, 0.29, 0.16)     # alur lipatan kardus (malam D7)
 LAKBAN = (0.80, 0.67, 0.46)
@@ -271,7 +272,8 @@ def jumlah_pasang_kaki(panjang: float) -> int:
     return max(2, min(3, round(panjang / _p(0.30)) + 1))
 
 
-def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, h: float) -> list[str]:
+def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, h: float,
+                 bergaris: bool = True) -> list[str]:
     """Konveyor sabuk berkaki (pass visual kedua, A2). Bagian atas tetap di dalam kotak collision sabuk
     (x: panjang, y: lebar, z: h - rangka .. h) kecuali rel yang 1.5 mm (x s) di atas sabuk; kaki,
     palang, pelat kaki, dan motor penggerak turun ke lantai visual (z_lantai). Tanpa fisika."""
@@ -285,8 +287,12 @@ def visual_sabuk(nama: str, cx: float, cy: float, panjang: float, lebar: float, 
     t_sabuk = _p(0.003)
     logam = dict(kasar=0.35, logam=0.5)
     # sabuk: di antara pusat kedua rol, tekstur garis melintang (u = y kotak, lihat tekstur.py)
-    v.append(kotak(f'sabuk_{nama}', cx, cy, z_sabuk_atas - t_sabuk / 2, panjang - 2 * r_rol, lebar_sabuk, t_sabuk,
-                   (1, 1, 1), tekstur='sabuk', kasar=0.85))
+    if bergaris:
+        v.append(kotak(f'sabuk_{nama}', cx, cy, z_sabuk_atas - t_sabuk / 2, panjang - 2 * r_rol, lebar_sabuk,
+                       t_sabuk, (1, 1, 1), tekstur='sabuk', kasar=0.85))
+    else:                                           # mode --terus: polos, pola dari rusuk bergerak (E3)
+        v.append(kotak(f'sabuk_{nama}', cx, cy, z_sabuk_atas - t_sabuk / 2, panjang - 2 * r_rol, lebar_sabuk,
+                       t_sabuk, SABUK_POLOS, kasar=0.85))
     for i, xr in enumerate((cx - panjang / 2 + r_rol, cx + panjang / 2 - r_rol)):
         v.append(silinder(f'rol{i}_{nama}', xr, cy, z_sabuk_atas - r_rol, r_rol, lebar_sabuk, ALUMINIUM_GELAP,
                           roll=math.pi / 2, kasar=0.4, logam=0.6))

@@ -279,7 +279,7 @@ def jalankan(a) -> int:
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     nama_run = 'run1'
     ft = folder / f'{nama_run}_world.sdf'
-    ft.write_text(sdf_produksi(r, folder, nama_run, visual=P.KV.visual_konveyor()))
+    ft.write_text(sdf_produksi(r, folder, nama_run, visual=P.KV.visual_konveyor(terus=True)))
     fp = folder / 'param_kontroler.yaml'
     fp.write_text(yaml.safe_dump({J.NAMA_KONTROLER: {'ros__parameters': MI.param_kontroler(kontroler)}}))
     foto = str(folder / 'foto') if a.foto else ''
