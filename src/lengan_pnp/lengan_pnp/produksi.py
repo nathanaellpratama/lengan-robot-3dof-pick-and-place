@@ -121,7 +121,7 @@ class Kejadian:
             s += f'<t_akhir>{self.t_akhir!r}</t_akhir><vx>{self.vx!r}</vx><vy>{self.vy!r}</vy>'
         if self.jenis == 'putar':
             s += f'<yaw>{self.yaw!r}</yaw>'
-        if self.jenis in ('lekat', 'pindah', 'cek_letak'):
+        if self.jenis in ('lekat', 'pindah', 'cek_letak', 'lampu'):
             s += f'<x>{self.x!r}</x><y>{self.y!r}</y>'
         if self.jenis in ('pindah', 'cek_letak'):
             s += f'<z>{self.z!r}</z><yaw>{self.yaw!r}</yaw>'
@@ -322,10 +322,41 @@ def buat(n: int, massa: float = SK.massa(0.2), faktor: float = 1.0, uji_gagal: s
         kolam[L].append((kubus, tr.t_parkir + T_SIAP_PARKIR))
         trf.append(tr)
     tambah(AM.gerak(q, S.HOME, faktor=faktor, label='ke_home'))
+    kj += kejadian_menara(seg, t)
     kj.sort(key=lambda e: e.t)
     stat['durasi_ref_s'] = t - S.T_MULAI
     stat['kubus_aktif'] = 2 * p_kolam
     return RencanaProduksi(n, massa, faktor, seg, trf, kj, objek, potong, t, stat)
+
+
+# ------------------------------------------------------------------ indikator (poles visual4 E2)
+MENARA_HIJAU, MENARA_KUNING, MENARA_MERAH = 0, 1, 2
+MENARA_AWAL = MENARA_KUNING              # sebelum referensi mulai: lengan diam di HOME menunggu
+
+
+def keadaan_menara(label: str) -> int:
+    """Hijau: lengan bekerja (bergerak, diam ambil/letak); kuning: lengan menunggu (tahan_ambil menunggu kubus
+    siap, tahan_letak menunggu stasiun keluar kosong)."""
+    return MENARA_KUNING if label.startswith(('tahan_ambil_', 'tahan_letak_')) else MENARA_HIJAU
+
+
+def kejadian_menara(segmen: list, t_akhir_ref: float) -> list:
+    """Kejadian `lampu` menara dari segmen rencana (waktu simulasi), hanya saat keadaan berubah; merah saat
+    lengan tiba di HOME di akhir rencana. Berhenti bersih menambah merah di titik potong (produksi_jalan)."""
+    off = MI.OFFSET_T
+    out, t, lama = [], S.T_MULAI, MENARA_AWAL
+    for s in segmen:
+        k = keadaan_menara(s.label)
+        if k != lama:
+            out.append(Kejadian('lampu', 'menara', t + off, x=float(k)))
+            lama = k
+        t = round(t + s.durasi, 6)
+    out.append(Kejadian('lampu', 'menara', t_akhir_ref + off, x=float(MENARA_MERAH)))
+    return out
+
+
+def lampu_merah(t_sim: float) -> Kejadian:
+    return Kejadian('lampu', 'menara', t_sim, x=float(MENARA_MERAH))
 
 
 # ------------------------------------------------------------------ pemeriksaan rencana

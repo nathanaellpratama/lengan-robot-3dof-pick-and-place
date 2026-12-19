@@ -60,6 +60,15 @@ class Sabuk:
         """(pusat 3D, ukuran) kotak padat sabuk dari lantai sampai permukaan."""
         return (np.array([self.pusat[0], self.pusat[1], H_SABUK / 2]), np.array([PANJANG, LEBAR, H_SABUK]))
 
+    def kotak_terus(self):
+        """Kotak sabuk mode --terus (sama dengan kotak(); diperpanjang ke dalam portal di langkah E4)."""
+        return self.kotak()
+
+
+def garis_sabuk(nama):
+    """Model rusuk sabuk bergerak (langkah E3); None = tanpa sabuk bergerak."""
+    return None
+
 
 def stasiun(nama) -> tuple:
     a = math.radians(STASIUN[nama])

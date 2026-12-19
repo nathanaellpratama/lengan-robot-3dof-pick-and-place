@@ -177,3 +177,27 @@ def test_visual4_kubus_dilepas_lurus_dan_diputar_meja_putar():
     assert ke_sabuk
     for e in ke_sabuk:
         assert any(abs(e.y - s.pusat[1]) < 1e-12 for s in KV.sabuk().values())
+
+
+def test_visual4_lampu_menara_dari_segmen():
+    r = P.buat(4)
+    lam = [e for e in r.kejadian if e.jenis == 'lampu']
+    assert lam[0].objek == 'menara' and lam[-1].x == P.MENARA_MERAH
+    assert lam[-1].t == pytest.approx(r.t_akhir_ref + MI.OFFSET_T)
+    # berganti keadaan setiap kejadian; kuning hanya di segmen tahan
+    assert all(a.x != b.x for a, b in zip(lam, lam[1:]))
+    t = S.T_MULAI
+    for s in r.segmen:
+        aktif = [e for e in lam if e.t <= t + MI.OFFSET_T + 1e-9][-1]
+        if s.label.startswith(('tahan_ambil_', 'tahan_letak_')):
+            assert aktif.x == P.MENARA_KUNING
+        else:
+            assert aktif.x == P.MENARA_HIJAU
+        t = round(t + s.durasi, 6)
+
+
+def test_visual4_sel_aktif_hanya_di_terus():
+    from lengan_pnp import produksi_jalan as PJ
+    blok = PJ.sel_aktif()
+    assert blok.count('<sabuk>') == 4 and 'menara_kanan menara_kiri' in blok
+    assert '<sel_aktif>' not in KV.visual_konveyor()

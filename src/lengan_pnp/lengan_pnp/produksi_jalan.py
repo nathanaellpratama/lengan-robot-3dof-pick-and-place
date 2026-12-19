@@ -58,8 +58,40 @@ def sdf_produksi(r: P.RencanaProduksi, folder: Path, nama_run: str, pose_setiap:
               f'<berkas_kejadian>{folder / (nama_run + "_kejadian.csv")}</berkas_kejadian>'
               f'<berkas_pose>{folder / (nama_run + "_pose.csv")}</berkas_pose>'
               + ''.join(f'<objek><nama>{o.nama}</nama></objek>' for o in r.objek)
-              + ''.join(k.xml() for k in r.kejadian) + '</plugin>')
+              + sel_aktif() + ''.join(k.xml() for k in r.kejadian) + '</plugin>')
     return '\n'.join([MI.model_kubus(o) for o in r.objek] + [visual, plugin])
+
+
+def sel_aktif() -> str:
+    """Blok <sel_aktif> plugin G2 (poles visual4 E2/E3; hanya --terus): lampu tumpuk, lampu portal, LED sensor,
+    pad, dan model rusuk sabuk. Hanya tampilan."""
+    from lengan_pnp import tampilan as TP
+    from lengan_pnp import tata_letak as TL
+    KV = P.KV
+
+    def rgb(c):
+        return ' '.join(f'{x:g}' for x in c)
+    out = ['<sel_aktif>', f'<menara_awal>{P.MENARA_AWAL}</menara_awal>',
+           '<menara>menara_kanan menara_kiri</menara>',
+           f'<warna_menara>{" ".join(rgb(c) for c in TP.MENARA_WARNA)}</warna_menara>',
+           '<redup>0.3</redup>', f'<warna_hijau>{rgb(TP.LAMPU_HIJAU)}</warna_hijau>',
+           f'<warna_merah>{rgb(TP.LAMPU_MERAH)}</warna_merah>', f'<tol_sensor>{MI.A / 2!r}</tol_sensor>']
+    for nama, s in KV.sabuk().items():
+        c, u = s.kotak_terus()
+        masuk = nama.startswith('masuk')
+        g = KV.garis_sabuk(nama)
+        out.append(
+            f'<sabuk><nama>{nama}</nama><jenis>{"masuk" if masuk else "keluar"}</jenis>'
+            f'<x0>{c[0] - u[0] / 2!r}</x0><x1>{c[0] + u[0] / 2!r}</x1><y>{c[1]!r}</y><lebar>{u[1]!r}</lebar>'
+            f'<sx>{s.stasiun[0]!r}</sx><sy>{s.stasiun[1]!r}</sy>'
+            + (f'<garis>{g["model"]}</garis><periode>{g["periode"]!r}</periode><x_dasar>{g["x0"]!r}</x_dasar>'
+               if g else '')
+            + f'<lampu_hijau>portal_lampu1_{nama}</lampu_hijau><lampu_merah>portal_lampu0_{nama}</lampu_merah>'
+            + (f'<led>sensor_led_{nama}</led>' if masuk else '')
+            + f'<pad>pad_{nama}</pad><warna_pad>{rgb(TL.WARNA_AMBIL if masuk else TL.WARNA_LETAK)}</warna_pad>'
+            '</sabuk>')
+    out.append('</sel_aktif>')
+    return ''.join(out)
 
 
 # ------------------------------------------------------------------ perubahan rencana saat run
@@ -125,7 +157,8 @@ def potong_ke_home(r: P.RencanaProduksi, t_sekarang: float, pemeriksa=None):
                 if not h.aman:
                     continue
             r2.segmen = r.segmen[:p.i_seg] + [pulang]
-            r2.kejadian = [e for e in r.kejadian if e.t < p.t + MI.OFFSET_T - 1e-6]
+            r2.kejadian = [e for e in r.kejadian if e.t < p.t + MI.OFFSET_T - 1e-6] + \
+                [P.lampu_merah(p.t + MI.OFFSET_T - 1e-6)]    # merah tepat di titik potong (visual saja)
             r2.t_akhir_ref = p.t + pulang.durasi
             return r2, p
     return None, None
@@ -369,7 +402,7 @@ def jalankan(a) -> int:
                     status['peristiwa'].append(f'titik potong {p.label} sudah terlalu dekat saat dikirim')
                 else:
                     rek.kirim(r2.traj, S.T_MULAI)
-                    perintah.kirim([f'batal {p.t + MI.OFFSET_T - 1e-6!r}'])
+                    perintah.kirim([f'batal {p.t + MI.OFFSET_T - 1e-6!r}', r2.kejadian[-1].teks()])
                     status['potong'] = {'alasan': henti['minta'], 'titik': p.label, 't_potong': p.t,
                                         't_kirim': rek.t}
                     print(f'berhenti bersih ({henti["minta"]}): potong di {p.label} t = {p.t:.3f} s, '
