@@ -43,6 +43,7 @@ T_SABUK_AWAL = 0.5                      # s, konveyor masuk maju satu langkah di
 TINGGI_ATAS = S.TINGGI_ATAS             # via point di atas stasiun (sama dengan tahap 4-6)
 Z_ALAT = H_SABUK + MI.A / 2 + MI.TINGGI_CENGKERAM   # z tool0 di ambil/letak
 CELAH_RINTANGAN = _p(2e-3)              # celah minimum lengan/gripper/objek dibawa ke sabuk
+PANJANG_DALAM_PORTAL = _p(0.095)        # --terus (E4): perpanjangan sabuk ke dalam rumah portal (s = 4: 0.38 m)
 STASIUN = {'masuk_atas': 145.0, 'masuk_bawah': 215.0, 'keluar_atas': 35.0, 'keluar_bawah': 325.0}
 WARNA_SABUK = (0.18, 0.18, 0.20)
 KAMERA = 'depan_miring'                  # kamera GUI/foto konveyor (tata_letak.POSE_KAMERA; sebelum
@@ -61,8 +62,20 @@ class Sabuk:
         return (np.array([self.pusat[0], self.pusat[1], H_SABUK / 2]), np.array([PANJANG, LEBAR, H_SABUK]))
 
     def kotak_terus(self):
-        """Kotak sabuk mode --terus (sama dengan kotak(); diperpanjang ke dalam portal di langkah E4)."""
-        return self.kotak()
+        """Kotak sabuk mode --terus (poles visual4 E4): kotak collision yang SAMA, diperpanjang
+        PANJANG_DALAM_PORTAL ke arah ujung luar sampai di dalam rumah portal. Satu benda collision, jadi
+        sambungan rata tanpa celah, permukaan dan gesekan sama; kubus dibawa perintah `gerak` yang sama."""
+        c, u = self.kotak()
+        arah = -1.0 if self.nama.startswith('masuk') else 1.0       # arah ujung luar
+        c, u = c.copy(), u.copy()
+        u[0] += PANJANG_DALAM_PORTAL
+        c[0] += arah * PANJANG_DALAM_PORTAL / 2
+        return c, u
+
+    def x_ujung_luar(self, terus: bool = False) -> float:
+        """x ujung luar kotak sabuk (mode lama, atau segmen --terus yang diperpanjang ke dalam portal)."""
+        c, u = self.kotak_terus() if terus else self.kotak()
+        return c[0] - u[0] / 2 if self.nama.startswith('masuk') else c[0] + u[0] / 2
 
 
 # sabuk bergerak (poles visual4 E3, hanya --terus): rusuk melintang di model visual terpisah (tanpa collision,
@@ -226,13 +239,17 @@ def visual_konveyor(terus: bool = False) -> str:
     rangka aluminium, kaki, rel, rol, sabuk bergaris statis, portal di ujung luar, penanda stasiun."""
     v, col = [], []
     for nama, s in sabuk().items():
-        c, u = s.kotak()
-        col.append(f'<collision name="c_{nama}"><pose>{c[0]!r} {c[1]!r} {c[2]!r} 0 0 0</pose>'
-                   f'<geometry><box><size>{u[0]!r} {u[1]!r} {u[2]!r}</size></box></geometry></collision>')
+        cc, uc = s.kotak_terus() if terus else s.kotak()        # collision (--terus: masuk ke dalam portal)
+        col.append(f'<collision name="c_{nama}"><pose>{cc[0]!r} {cc[1]!r} {cc[2]!r} 0 0 0</pose>'
+                   f'<geometry><box><size>{uc[0]!r} {uc[1]!r} {uc[2]!r}</size></box></geometry></collision>')
+        c, u = s.kotak()                                         # rangka visual tetap di dalam sel
         v += TP.visual_sabuk(nama, c[0], c[1], u[0], u[1], u[2], bergaris=not terus)
         masuk = nama.startswith('masuk')          # masuk: ujung luar di kiri (-x); keluar: di kanan
-        v += TP.visual_portal(nama, c[0] - u[0] / 2 if masuk else c[0] + u[0] / 2, -1 if masuk else 1,
-                              c[1], u[1], u[2], SK.nilai('sisi_kubus'))
+        arah = -1 if masuk else 1
+        v += TP.visual_portal(nama, s.x_ujung_luar(), arah, c[1], u[1], u[2], SK.nilai('sisi_kubus'))
+        if terus:                                 # E4: permukaan sabuk di dalam portal + rumah pengumpan
+            v += TP.visual_sabuk_dalam(nama, s.x_ujung_luar(), s.x_ujung_luar(True), c[1], u[1], u[2])
+            v += TP.visual_pengumpan(nama, s.x_ujung_luar(), arah, c[1], u[1], u[2], SK.nilai('sisi_kubus'))
         sx, sy = s.stasiun
         if masuk:                                 # malam D4: sensor fotolistrik di stasiun ambil (visual)
             v += TP.visual_sensor(nama, sx, c[1], u[1], u[2])

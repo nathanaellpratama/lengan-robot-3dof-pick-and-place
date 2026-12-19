@@ -1,5 +1,7 @@
 """Mode produksi (FASE 2): Jalur A, perencana, kolam kubus, jadwal sabuk, coba ulang, berhenti bersih.
 Tanpa Gazebo. Rancangan beku: docs/produksi_rancangan.md."""
+import math
+
 import numpy as np
 import pytest
 
@@ -92,14 +94,16 @@ def test_waktu_siklus_lebih_singkat_dari_mode_lama(r6):
 
 
 def test_parkir_tersembunyi_di_rumah_portal():
+    # poles visual4 E4: slot parkir di belakang ujung segmen sabuk --terus, di dalam portal + pengumpan
     for L, (masuk, _) in P.LINGKAR.items():
-        x0, x1 = TP.rentang_portal(P.x_ujung_luar(masuk), -1)
+        x0, x1 = TP.rentang_pengumpan(P.x_ujung_luar(masuk), -1)
         w, tinggi = TP.ukuran_kardus_visual(MI.A)
         lb = 1.25 * KV.LEBAR
         for i in range(P.P_KOLAM):
             x, y = P.slot_parkir(L, i)
             assert x0 < x - w / 2 and x + w / 2 < x1
             assert abs(y - KV.stasiun(masuk)[1]) + w / 2 < lb / 2
+            assert x + MI.A / 2 < P.x_ujung_terus(masuk)            # tidak menembus kotak sabuk --terus
         assert tinggi < KV.H_SABUK + 2 * MI.A                       # puncak kardus di bawah atas bukaan
 
 
@@ -219,3 +223,32 @@ def test_visual4_sabuk_bergerak_hanya_terus_tanpa_collision():
         # rusuk menutupi tepat panjang sabuk visual di antara pusat rol (n periode)
         c, u = KV.sabuk()[nama].kotak_terus()
         assert g['n'] * g['periode'] == pytest.approx(u[0] - 2 * KV._p(0.006))
+
+
+def test_visual4_lepas_dan_akhir_keluar_tersembunyi_sabuk_lama_tetap():
+    import xml.etree.ElementTree as ET
+    w, tinggi = TP.ukuran_kardus_visual(MI.A)
+    for b in KV.STASIUN:
+        s = KV.sabuk()[b]
+        arah = -1 if b.startswith('masuk') else 1
+        x0, x1 = TP.rentang_pengumpan(s.x_ujung_luar(), arah)
+        if arah < 0:
+            x, ext = P.x_awal_masuk(b), w / 2                         # dilepas yaw 0
+        else:
+            x, ext = P.x_akhir_keluar(b), w / 2 * (math.cos(math.radians(35)) + math.sin(math.radians(35)))
+        assert x0 < x - ext and x + ext < x1
+        # bukaan menutup kardus; tirai di atas kardus
+        assert KV.H_SABUK + tinggi < KV.H_SABUK + 2 * MI.A * (1 - TP.TIRAI_TINGGI)
+        # segmen --terus = kotak lama diperpanjang (sambungan rata: z, lebar, tinggi sama)
+        c, u = s.kotak()
+        ct, ut = s.kotak_terus()
+        assert ut[0] == pytest.approx(u[0] + KV.PANJANG_DALAM_PORTAL) and (ut[1:] == u[1:]).all()
+        assert ct[2] == c[2] and ct[1] == c[1]
+        assert ct[0] - arah * ut[0] / 2 == pytest.approx(c[0] - arah * u[0] / 2)   # ujung dalam tetap
+    # mode lama: collision sabuk tidak berubah
+    lama = ET.fromstring(KV.visual_konveyor())
+    for e in lama.iter('collision'):
+        b = e.get('name')[2:]
+        c, u = KV.sabuk()[b].kotak()
+        assert [float(v) for v in e.find('pose').text.split()[:3]] == pytest.approx(list(c))
+        assert [float(v) for v in e.find('geometry/box/size').text.split()] == pytest.approx(list(u))

@@ -491,6 +491,59 @@ def visual_portal(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: f
 TIRAI = (0.10, 0.10, 0.11)
 TIRAI_TEBAL = 0.0015                   # skala 1; tirai karet di muka dalam bukaan
 TIRAI_JARAK = 0.0003
+TIRAI_TINGGI = 0.42                    # bagian atas bukaan yang ditutup tirai (kardus visual lewat di bawahnya)
+
+
+PENGUMPAN_TEBAL = 0.10                 # skala 1, rumah pengumpan di belakang muka luar portal (--terus, E4)
+
+
+def visual_sabuk_dalam(nama: str, x_ujung: float, x_ujung_terus: float, cy: float, lebar: float,
+                       h: float) -> list[str]:
+    """Permukaan sabuk polos dari rol ujung luar sampai ujung segmen --terus di dalam portal (visual, E4)."""
+    t_rangka, r_rol = _p(0.006), _p(0.006)
+    lebar_sabuk = lebar - 2 * t_rangka - _p(0.002)
+    z_sabuk_atas, t_sabuk = h - _p(0.0002), _p(0.003)
+    arah = 1.0 if x_ujung_terus > x_ujung else -1.0
+    x0 = x_ujung - arah * r_rol                    # pusat rol ujung luar (sabuk visual lama berakhir di sini)
+    return [kotak(f'sabuk_dalam_{nama}', (x0 + x_ujung_terus) / 2, cy, z_sabuk_atas - t_sabuk / 2,
+                  abs(x_ujung_terus - x0), lebar_sabuk, t_sabuk, SABUK_POLOS, kasar=0.85)]
+
+
+def visual_pengumpan(nama: str, x_ujung: float, arah_luar: int, cy: float, lebar: float, h: float,
+                     sisi_kubus: float) -> list[str]:
+    """Rumah pengumpan tertutup (visual, hanya --terus) yang menempel di muka luar portal: menutup ujung
+    segmen sabuk di dalam portal dan slot parkir kubus, sehingga pelepasan/daur ulang (teleport) tidak pernah
+    terlihat."""
+    T = _p(PORTAL_TEBAL)
+    D = _p(PENGUMPAN_TEBAL)
+    xc = x_ujung + arah_luar * (T / 2 - _p(PORTAL_MASUK))
+    lb = 1.25 * lebar
+    tb = 2.0 * sisi_kubus
+    dind = _p(PORTAL_DINDING)
+    lebar_rumah = lb + 2 * dind
+    z_atas = h + tb + _p(PORTAL_ATAP)
+    zl = z_lantai()
+    xp = xc + arah_luar * (T / 2 + _p(0.0005) + D / 2)
+    v = [kotak(f'pengumpan_{nama}', xp, cy, (zl + _p(PORTAL_PLINTH) + z_atas) / 2, D, lebar_rumah - _p(0.004),
+               z_atas - zl - _p(PORTAL_PLINTH), PORTAL_RUMAH, kasar=0.4),
+         kotak(f'pengumpan_dudukan_{nama}', xp, cy, zl + _p(PORTAL_PLINTH) / 2, D + _p(0.004), lebar_rumah,
+               _p(PORTAL_PLINTH), PORTAL_DUDUKAN)]
+    for i, s in enumerate((-1, 1)):                 # alur sambungan panel dan kisi di kedua sisi (tanpa teks)
+        yo = cy + s * (lebar_rumah / 2 - _p(0.002))
+        v.append(kotak(f'pengumpan_sambung{i}_{nama}', xp, yo + s * _p(0.0004), (zl + z_atas) / 2, _p(0.0012),
+                       _p(0.0008), z_atas - zl - _p(0.02), GELAP_ALUR))
+        for k in range(4):
+            v.append(kotak(f'pengumpan_kisi{i}{k}_{nama}', xp + arah_luar * D * 0.2, yo + s * _p(0.0006),
+                           h + k * _p(0.0045), 0.35 * D, _p(0.0006), _p(0.0018), PANEL))
+    return v
+
+
+def rentang_pengumpan(x_ujung: float, arah_luar: int) -> tuple[float, float]:
+    """Rentang x tertutup portal + pengumpan (mode --terus) dari muka dalam portal ke muka luar pengumpan."""
+    T, D = _p(PORTAL_TEBAL), _p(PENGUMPAN_TEBAL)
+    muka = x_ujung - arah_luar * _p(PORTAL_MASUK)
+    jauh = muka + arah_luar * (T + _p(0.0005) + D)
+    return (min(muka, jauh), max(muka, jauh))
 
 
 def detail_portal(nama, xc, arah_luar, cy, lb, tb, h, T, dind, zp) -> list[str]:
@@ -519,14 +572,16 @@ def detail_portal(nama, xc, arah_luar, cy, lb, tb, h, T, dind, zp) -> list[str]:
         for k, dx in enumerate((-0.35 * T, 0.35 * T)):
             v.append(_baut(f'portal_baut{i}{k}_{nama}', xc + dx, yo + s * _p(0.004), zl + _p(PORTAL_PLINTH),
                            _p(0.004)))
-    # tirai karet: strip tegak di muka dalam (menghadap lengan), menggantung dari atas bukaan
+    # tirai karet: strip tegak di muka dalam (menghadap lengan), menggantung dari atas bukaan dan menutup
+    # TIRAI_TINGGI bagian atas bukaan (poles visual4 E4: kardus visual lewat di bawahnya tanpa menembus)
     xt = xc - arah_luar * (T / 2 + _p(PORTAL_TONJOL) + _p(TIRAI_JARAK) + _p(TIRAI_TEBAL) / 2)
     n = 7
     w = lb / n
+    ht = tb * TIRAI_TINGGI
     for k in range(n):
         yk = cy - lb / 2 + (k + 0.5) * w
-        v.append(kotak(f'portal_tirai{k}_{nama}', xt, yk, h + tb * 0.52, _p(TIRAI_TEBAL), w - _p(0.0012),
-                       tb * 0.92, TIRAI, kasar=0.9))
+        v.append(kotak(f'portal_tirai{k}_{nama}', xt, yk, h + tb - ht / 2 - _p(0.0005), _p(TIRAI_TEBAL),
+                       w - _p(0.0012), ht, TIRAI, kasar=0.9))
     # panel kontrol di muka dalam dinding +y: kotak, layar gelap, dua tombol
     xm = xc - arah_luar * (T / 2 + _p(0.002))
     yp = cy + lb / 2 + dind / 2

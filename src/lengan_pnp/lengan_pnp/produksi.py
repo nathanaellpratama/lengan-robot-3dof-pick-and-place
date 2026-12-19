@@ -40,6 +40,7 @@ T_PARKIR = 0.5                           # s setelah tiba di ujung sabuk keluar
 T_SIAP_PARKIR = 0.1                      # s setelah parkir, kubus boleh dilepas lagi
 MARGIN_UJUNG = _p(0.02)                  # pusat kubus dari ujung sabuk = MARGIN_UJUNG + A/2
 JARAK_SLOT = _p(0.04)
+CELAH_PARKIR = _p(0.005)                 # E4: celah slot parkir ke ujung kotak sabuk --terus
 JEDA_MIN = KV.T_SABUK                    # s, jeda minimum antar-pelepasan pada sabuk yang sama
 BEBAS_KELUAR = MI.A + _p(0.002)          # stasiun keluar bebas bila kubus sebelumnya bergeser sejauh ini
 T_MULAI_CEK_LETAK = S.T_DIAM             # cek_letak pada t_tiba_letak + T_DIAM (0.25 s setelah lepas)
@@ -72,10 +73,18 @@ def pusat_portal(nama: str) -> tuple[float, float]:
     return (x_ujung_luar(nama) + arah * (T_ / 2 - _p(TP.PORTAL_MASUK)), KV.sabuk()[nama].stasiun[1])
 
 
+def x_ujung_terus(nama: str) -> float:
+    """x ujung luar segmen sabuk mode --terus (diperpanjang ke dalam rumah portal, poles visual4 E4)."""
+    return KV.sabuk()[nama].x_ujung_luar(terus=True)
+
+
 def slot_parkir(L: str, i: int) -> tuple[float, float]:
-    """Slot parkir kubus i lingkar L: 2 x 2 di dalam rumah portal masuk, di bidang z = 0."""
-    xc, yc = pusat_portal(LINGKAR[L][0])
-    return (xc + (i % 2 - 0.5) * JARAK_SLOT, yc + (i // 2 - 0.5) * JARAK_SLOT)
+    """Slot parkir kubus i lingkar L: 2 x 2 di bidang z = 0, di belakang ujung segmen sabuk --terus (di dalam
+    rumah portal masuk + pengumpan, tertutup), celah CELAH_PARKIR ke kotak sabuk (E4, keputusan Z9)."""
+    b = LINGKAR[L][0]
+    yc = KV.sabuk()[b].stasiun[1]
+    x1 = x_ujung_terus(b) - CELAH_PARKIR - MI.A / 2         # sabuk masuk: ujung luar di -x
+    return (x1 - (i % 2) * JARAK_SLOT, yc + (i // 2 - 0.5) * JARAK_SLOT)
 
 
 def yaw_sabuk(nama: str) -> float:
@@ -92,12 +101,14 @@ def t_putar(nama: str) -> float:
     return abs(yaw_ambil(nama) - YAW_MASUK) / W_PUTAR
 
 
+# Rumus beku (rancangan 5): pusat kubus MARGIN_UJUNG + A/2 dari ujung sabuk. Sejak E4 "ujung sabuk" = ujung
+# segmen --terus di dalam portal, sehingga pelepasan dan akhir sabuk keluar tersembunyi di dalam portal.
 def x_awal_masuk(nama: str) -> float:
-    return x_ujung_luar(nama) + MARGIN_UJUNG + MI.A / 2
+    return x_ujung_terus(nama) + MARGIN_UJUNG + MI.A / 2
 
 
 def x_akhir_keluar(nama: str) -> float:
-    return x_ujung_luar(nama) - MARGIN_UJUNG - MI.A / 2
+    return x_ujung_terus(nama) - MARGIN_UJUNG - MI.A / 2
 
 
 @dataclass
