@@ -202,11 +202,57 @@ def visual_konveyor() -> str:
         sx, sy = s.stasiun
         if masuk:                                 # malam D4: sensor fotolistrik di stasiun ambil (visual)
             v += TP.visual_sensor(nama, sx, c[1], u[1], u[2])
-        warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
-        v.append(TL._kotak_visual(f'stasiun_{nama}', sx, sy, H_SABUK + _p(0.0002), TL.ZONA_SISI, LEBAR * 0.84,
-                                  _p(0.0004), 0, warna))
+        v += visual_pad(nama)
     return (f'<model name="konveyor"><static>true</static><link name="link">'
             + ''.join(col) + ''.join(v) + '</link></model>')
+
+
+# ------------------------------------------------------------------ pad stasiun (poles visual4 E1)
+# Pad = bingkai tipis di sekeliling kardus visual dengan margin merata, berpusat di posisi diam kubus terukur
+# dan diputar ke yaw diam kubus. Hasil ukur mode --terus (s = 4, 15 transfer per stasiun, run ketahanan
+# produksi-selesai PID nominal; docs/laporan_visual4.md): offset |dx|, |dy| <= 0.03 mm (jauh di bawah 1 mm),
+# yaw diam = azimut stasiun mod 90 deg = -35 / +35 deg terhadap sumbu sabuk. Karena offset << 1 mm, OFFSET_PAD
+# nol (pusat pad = stasiun). Stasiun ambil diberi meja putar (cakram gelap) di bawah pad.
+OFFSET_PAD = {n: (0.0, 0.0) for n in STASIUN}        # skala 1, dari pengukuran (lihat di atas)
+PAD_MARGIN = 0.004                                   # skala 1, celah kardus visual ke tepi dalam bingkai
+PAD_LEBAR = 0.003                                    # skala 1, lebar bingkai
+WARNA_MEJA_PUTAR = (0.22, 0.23, 0.25)
+Z_GARIS_SABUK = 0.0004                               # skala 1, tinggi rusuk sabuk bergerak (E3) di atas sabuk
+Z_MEJA_PUTAR = 0.0006                                # skala 1, atas cakram meja putar
+Z_PAD = 0.0008                                       # skala 1, atas bingkai pad
+
+
+def yaw_pad(nama) -> float:
+    """Yaw diam kubus di stasiun = azimut mod 90 deg, dalam [-45, 45] deg."""
+    sx, sy = stasiun(nama)
+    return math.remainder(math.atan2(sy, sx), math.pi / 2)
+
+
+def nama_pad(nama, k) -> str:
+    return f'pad_{nama}_{k}'
+
+
+def visual_pad(nama) -> list[str]:
+    sx, sy = stasiun(nama)
+    ox, oy = OFFSET_PAD[nama]
+    cx, cy = sx + _p(ox), sy + _p(oy)
+    yaw = yaw_pad(nama)
+    warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
+    w_k = TP.ukuran_kardus_visual(SK.nilai('sisi_kubus') / SK.S)[0]
+    h_dalam = w_k / 2 + PAD_MARGIN                   # setengah sisi dalam bingkai (skala 1)
+    v = []
+    for k in range(4):
+        # sisi k: normal ke arah (cos, sin) dari yaw + k*90 deg; panjang = sisi luar bingkai
+        a = yaw + k * math.pi / 2
+        d = h_dalam + PAD_LEBAR / 2
+        px, py = cx + _p(d) * math.cos(a), cy + _p(d) * math.sin(a)
+        v.append(TP.kotak(nama_pad(nama, k), px, py, H_SABUK + _p(Z_PAD) / 2, _p(PAD_LEBAR),
+                          _p(2 * (h_dalam + PAD_LEBAR)), _p(Z_PAD), warna, yaw=a, kasar=0.5))
+    if nama.startswith('masuk'):
+        r = w_k / math.sqrt(2) + PAD_MARGIN
+        v.append(TP.silinder(f'meja_putar_{nama}', cx, cy, H_SABUK + _p(Z_MEJA_PUTAR) / 2, _p(r), _p(Z_MEJA_PUTAR),
+                             WARNA_MEJA_PUTAR, kasar=0.6, logam=0.3))
+    return v
 
 
 # ------------------------------------------------------------------ K1 dengan rintangan sabuk

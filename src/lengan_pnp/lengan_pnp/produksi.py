@@ -44,6 +44,12 @@ JEDA_MIN = KV.T_SABUK                    # s, jeda minimum antar-pelepasan pada 
 BEBAS_KELUAR = MI.A + _p(0.002)          # stasiun keluar bebas bila kubus sebelumnya bergeser sejauh ini
 T_MULAI_CEK_LETAK = S.T_DIAM             # cek_letak pada t_tiba_letak + T_DIAM (0.25 s setelah lepas)
 GESER_UJI = _p(0.006)                    # uji gagal: kubus bergeser menyamping
+# poles visual4 E1 (keputusan Z3): kubus dilepas lurus dengan sabuk (yaw 0) di tengah lebar sabuk; meja putar
+# di stasiun ambil memutarnya ke yaw ambil (sisi sejajar radial, jari gripper statis di sisi tangensial)
+# sebelum lengan turun. Yaw ambil = azimut stasiun mod 90 deg (kubus simetris 90 deg): -35 / +35 deg.
+YAW_MASUK = 0.0                          # rad, yaw kubus saat dilepas dan saat parkir (sejajar sumbu sabuk x)
+W_PUTAR = math.radians(35.0)             # rad/s, laju maks meja putar (35 deg dalam 1 s)
+T_TUNGGU_GERAK = 0.5                     # s, gerak plugin selesai 0.1-0.4 s setelah t_akhir (temuan X7)
 
 
 def lingkar_dari(masuk: str) -> str:
@@ -77,6 +83,15 @@ def yaw_sabuk(nama: str) -> float:
     return math.atan2(sy, sx)
 
 
+def yaw_ambil(nama: str) -> float:
+    """Yaw kubus di stasiun ambil setara azimut stasiun (mod 90 deg, dalam [-45, 45] deg)."""
+    return math.remainder(yaw_sabuk(nama), math.pi / 2)
+
+
+def t_putar(nama: str) -> float:
+    return abs(yaw_ambil(nama) - YAW_MASUK) / W_PUTAR
+
+
 def x_awal_masuk(nama: str) -> float:
     return x_ujung_luar(nama) + MARGIN_UJUNG + MI.A / 2
 
@@ -102,8 +117,10 @@ class Kejadian:
 
     def xml(self) -> str:
         s = f'<kejadian><jenis>{self.jenis}</jenis><objek>{self.objek}</objek><t>{self.t!r}</t>'
-        if self.jenis == 'gerak':
+        if self.jenis in ('gerak', 'putar'):
             s += f'<t_akhir>{self.t_akhir!r}</t_akhir><vx>{self.vx!r}</vx><vy>{self.vy!r}</vy>'
+        if self.jenis == 'putar':
+            s += f'<yaw>{self.yaw!r}</yaw>'
         if self.jenis in ('lekat', 'pindah', 'cek_letak'):
             s += f'<x>{self.x!r}</x><y>{self.y!r}</y>'
         if self.jenis in ('pindah', 'cek_letak'):
@@ -205,7 +222,7 @@ def buat(n: int, massa: float = SK.massa(0.2), faktor: float = 1.0, uji_gagal: s
         q = s.q1.copy()
 
     kolam = {L: deque((nama_kubus(L, i), 0.0) for i in range(p_kolam)) for L in LINGKAR}
-    objek = [MI.Objek(nama_kubus(L, i), massa, *slot_parkir(L, i), yaw_sabuk(LINGKAR[L][0]), 0.0)
+    objek = [MI.Objek(nama_kubus(L, i), massa, *slot_parkir(L, i), YAW_MASUK, 0.0)
              for L in LINGKAR for i in range(p_kolam)]
     slot = {nama_kubus(L, i): slot_parkir(L, i) for L in LINGKAR for i in range(p_kolam)}
     antre = {b: deque() for b, _ in LINGKAR.values()}                 # (kubus, t_lepas, t_siap)
@@ -227,9 +244,14 @@ def buat(n: int, massa: float = SK.massa(0.2), faktor: float = 1.0, uji_gagal: s
         t_g = t_r + T_GERAK_SETELAH_PINDAH
         durasi = jarak / v_sabuk
         vy = 0.0
-        kj.append(Kejadian('pindah', kubus, t_r + off, x=x0, y=sy, z=KV.H_SABUK + MI.A / 2, yaw=yaw_sabuk(b)))
+        kj.append(Kejadian('pindah', kubus, t_r + off, x=x0, y=sy, z=KV.H_SABUK + MI.A / 2, yaw=YAW_MASUK))
         kj.append(Kejadian('gerak', kubus, t_g + off, t_g + durasi + off, vx=v_sabuk, vy=vy))
-        antre[b].append([kubus, t_r, t_g + durasi + T_ENDAP, kj[-1]])
+        ev_gerak = kj[-1]
+        # meja putar: mulai setelah gerak selesai (plugin menunggu), lalu kubus diam T_ENDAP
+        t_p = t_g + durasi
+        kj.append(Kejadian('putar', kubus, t_p + off, t_p + T_TUNGGU_GERAK + t_putar(b) + off, vx=W_PUTAR,
+                           yaw=yaw_ambil(b)))
+        antre[b].append([kubus, t_r, t_p + T_TUNGGU_GERAK + t_putar(b) + T_ENDAP, ev_gerak])
         stat['maks_di_sabuk'] = max(stat['maks_di_sabuk'], len(antre[b]))
         if len(antre[b]) > 2:
             raise RencanaTidakSah(f'sabuk {b}: lebih dari 1 menunggu + 1 dalam perjalanan')
@@ -295,7 +317,7 @@ def buat(n: int, massa: float = SK.massa(0.2), faktor: float = 1.0, uji_gagal: s
         tr.t_tiba_ujung_keluar = t + d_out / v_sabuk
         tr.t_parkir = math.ceil(round((tr.t_tiba_ujung_keluar + T_PARKIR) * 1000, 6)) / 1000
         px, py = slot[kubus]
-        kj.append(Kejadian('pindah', kubus, tr.t_parkir + off, x=px, y=py, z=MI.A / 2, yaw=yaw_sabuk(b_in),
+        kj.append(Kejadian('pindah', kubus, tr.t_parkir + off, x=px, y=py, z=MI.A / 2, yaw=YAW_MASUK,
                            transfer=k))
         kolam[L].append((kubus, tr.t_parkir + T_SIAP_PARKIR))
         trf.append(tr)

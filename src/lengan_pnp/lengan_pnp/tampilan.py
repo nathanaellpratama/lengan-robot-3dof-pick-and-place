@@ -66,10 +66,7 @@ DALAM = kedalaman_lantai()     # skala 1: 0.175 (s = 4: 0.70 m; sabuk 0.80 m di 
 WARNA_PEDESTAL = (0.30, 0.32, 0.36)
 WARNA_BAUT = (0.62, 0.63, 0.66)
 # pagar (pass visual kedua, A3): tiga sisi, depan terbuka; ukuran skala 1
-PAGAR_Y = 0.46                 # sisi belakang
-PAGAR_X = 0.60                 # sisi kiri/kanan (di luar sapuan lengan 0.38, sebelum portal)
-PAGAR_Y_DEPAN = -0.40          # ujung depan sisi kiri/kanan (depan terbuka)
-PAGAR_PANEL = 0.24             # lebar panel sisi belakang (5 panel)
+PAGAR_PANEL = 0.24             # lebar panel nominal sisi belakang (jumlah panel = round(lebar / PAGAR_PANEL))
 Z_LENGAN_MAKS = 0.295          # titik tertinggi selubung visual lengan di atas z = 0 (68 run arsip: 0.2904)
 PAGAR_TINGGI = max(1.9 / 4, Z_LENGAN_MAKS + DALAM + 0.3 / 4)   # dari lantai baru (s = 4: 2.18 m)
 JARING_JARAK = 0.2 / 4         # jarak kawat (s = 4: 0.20 m; malam D6, sebelumnya 0.10 m: moire)
@@ -81,6 +78,93 @@ BUKAAN_ATAS = SABUK_ATAS + 2 * 0.03 + 0.01   # z (di atas z = 0) palang atas buk
                                               # portal (2 x kubus) + 1 cm
 WARNA_JARING = (1, 1, 1)
 MERAH_ESTOP = (0.85, 0.05, 0.04)
+
+# --------------------------------------------------------------------------- geometri sel (poles visual4 E1)
+# Garis bahaya = kotak kerja + BAHAYA_MARGIN di tiap sisi (margin sama); pagar tiga sisi = garis bahaya +
+# PAGAR_JARAK (jarak sama di kiri, kanan, belakang; ujung depan sisi samping dicerminkan dari belakang, depan
+# terbuka). Kotak kerja dihitung dari parameter geometri (skala 1; dikali s saat SDF dibuat):
+#   konveyor: lingkaran sapuan lengan R = maks(jangkau horizontal gripper di HOME, rho stasiun + setengah
+#             diagonal kardus visual) -> bujur sangkar +-R di sekitar lengan (keempat stasiun di dalamnya).
+#   meja    : kotak meja kerja tahap 7 (meja tidak digeser) digabung dengan jangkau gripper di HOME.
+# Bukaan sabuk dan pintu tetap di sisi samping pada y yang sama (SABUK_Y, belakang sabuk atas).
+STASIUN_RHO = 0.24             # = konveyor.RHO / s (dicek test_tampilan)
+HOME = (0.0, 0.5, -1.0)        # = skenario.HOME (dicek test_tampilan)
+MEJA_KOTAK = (-0.15, 0.45, -0.40, 0.40)   # x0, x1, y0, y1 meja tahap 7 = tata_letak.MEJA_* (dicek test)
+BAHAYA_MARGIN = 0.09           # skala 1 (s = 4: 0.36 m); konveyor: garis tetap di +-0.42 seperti sebelumnya
+PAGAR_JARAK = 0.12             # skala 1 (s = 4: 0.48 m) dari tepi luar garis bahaya
+SKENARIO_SEL = ('konveyor', 'meja')
+
+
+def jangkau_home() -> float:
+    """Jangkau horizontal terjauh gripper di HOME (skala 1)."""
+    import numpy as np
+    from lengan_pnp import gripper as GR
+    P = GR.titik_gripper_world(np.array(HOME))
+    return float(np.hypot(P[:, 0], P[:, 1]).max()) / SK.S
+
+
+def kotak_kerja(skenario: str = 'konveyor') -> tuple[float, float, float, float]:
+    """(x0, x1, y0, y1) kotak kerja (skala 1)."""
+    rh = jangkau_home()
+    if skenario == 'konveyor':
+        lebar_k = FAKTOR_KUBUS_VISUAL * 0.03
+        R = max(rh, STASIUN_RHO + lebar_k / math.sqrt(2))
+        return (-R, R, -R, R)
+    if skenario == 'meja':
+        x0, x1, y0, y1 = MEJA_KOTAK
+        return (min(x0, -0.0), max(x1, rh), y0, y1)
+    raise ValueError(skenario)
+
+
+def geometri_sel(skenario: str = 'konveyor') -> dict:
+    """Garis bahaya (x0, x1, y0, y1; garis tengah garis) dan pagar (x_kiri, x_kanan, y_belakang, y_depan)."""
+    x0, x1, y0, y1 = kotak_kerja(skenario)
+    m = BAHAYA_MARGIN
+    bahaya = (x0 - m, x1 + m, y0 - m, y1 + m)
+    d = PAGAR_JARAK + BAHAYA_LEBAR / 2
+    return {'skenario': skenario, 'kerja': (x0, x1, y0, y1), 'bahaya': bahaya,
+            'x_kiri': bahaya[0] - d, 'x_kanan': bahaya[1] + d, 'y_belakang': bahaya[3] + d,
+            'y_depan': bahaya[2] - d}
+
+
+_SEL = None                    # geometri skenario yang sedang ditulis (lihat atur_sel)
+
+
+def sel() -> dict:
+    global _SEL
+    if _SEL is None:
+        _SEL = geometri_sel('konveyor')
+    return _SEL
+
+
+class atur_sel:
+    """with atur_sel('meja'): ... -> fungsi visual pagar/garis/lampu memakai geometri skenario itu."""
+
+    def __init__(self, skenario: str):
+        self.g = geometri_sel(skenario)
+
+    def __enter__(self):
+        global _SEL
+        self.lama, _SEL = sel(), self.g
+        return self.g
+
+    def __exit__(self, *a):
+        global _SEL
+        _SEL = self.lama
+
+
+def __getattr__(nama):
+    """PAGAR_X/PAGAR_Y/PAGAR_Y_DEPAN/LAMPU_KERJA_U = nilai skenario konveyor (dipakai test dan sel_rviz)."""
+    g = geometri_sel('konveyor')
+    if nama == 'PAGAR_X':
+        return g['x_kanan']
+    if nama == 'PAGAR_Y':
+        return g['y_belakang']
+    if nama == 'PAGAR_Y_DEPAN':
+        return g['y_depan']
+    if nama == 'LAMPU_KERJA_U':
+        return lampu_kerja_u(g)
+    raise AttributeError(nama)
 
 
 # PBR sederhana (A6): semua visual memakai alur kerja metal (roughness/metalness). Tanpa peta lingkungan
@@ -526,19 +610,28 @@ def visual_pedestal() -> list[str]:
 
 
 def visual_garis_bahaya() -> list[str]:
-    """Bujur sangkar garis kuning-hitam di lantai di sekeliling sel (empat bidang tipis), bertepi hitam
-    tipis di kedua sisi (malam D7), ditambah sambungan muai lantai (garis gelap tiap SAMBUNGAN_JARAK)."""
-    hb, wb = _p(BAHAYA_SETENGAH), _p(BAHAYA_LEBAR)
-    L = 2 * hb + wb
+    """Persegi garis kuning-hitam di lantai mengelilingi kotak kerja dengan margin sama (geometri_sel), bertepi
+    hitam tipis di kedua sisi (malam D7), ditambah sambungan muai lantai (garis gelap tiap SAMBUNGAN_JARAK).
+    Sisi yang panjangnya berbeda dari panjang tekstur dibagi beberapa bidang agar garis tidak memanjang."""
+    bx0, bx1, by0, by1 = sel()['bahaya']
+    w = BAHAYA_LEBAR
+    cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+    L_tekstur = rasio_garis_bahaya() * w
+    te = BAHAYA_TEPI
     v = []
-    for i, (x, y, yaw, dz) in enumerate(((0, -hb, 0, 0), (0, hb, math.pi, 0),
-                                         (-hb, 0, math.pi / 2, 1), (hb, 0, -math.pi / 2, 1))):
-        v.append(bidang(f'bahaya{i}', x, y, z_lantai() + _p(0.0003 + 0.0001 * dz), L, wb, (1, 1, 1), yaw=yaw,
-                        tekstur='bahaya', kasar=0.6))
-    # tepi: satu bidang gelap sedikit lebih lebar di bawah garis (tampak sebagai pinggiran 2 mm x s)
-    te = _p(BAHAYA_TEPI)
-    for i, (x, y, yaw) in enumerate(((0, -hb, 0), (0, hb, math.pi), (-hb, 0, math.pi / 2), (hb, 0, -math.pi / 2))):
-        v.append(bidang(f'bahaya_tepi{i}', x, y, z_lantai() + _p(0.0002), L + 2 * te, wb + 2 * te,
+    # (pusat sisi, panjang, yaw, dz)
+    sisi = (((cx, by0), bx1 - bx0 + w, 0.0, 0), ((cx, by1), bx1 - bx0 + w, math.pi, 0),
+            ((bx0, cy), by1 - by0 + w, math.pi / 2, 1), ((bx1, cy), by1 - by0 + w, -math.pi / 2, 1))
+    for i, ((x, y), L, yaw, dz) in enumerate(sisi):
+        n = max(1, round(L / L_tekstur))
+        ux, uy = math.cos(yaw), math.sin(yaw)
+        for k in range(n):
+            o = (k + 0.5) * L / n - L / 2
+            nama = f'bahaya{i}' if n == 1 else f'bahaya{i}_{k}'
+            v.append(bidang(nama, _p(x + o * ux), _p(y + o * uy), z_lantai() + _p(0.0003 + 0.0001 * dz),
+                            _p(L / n), _p(w), (1, 1, 1), yaw=yaw, tekstur='bahaya', kasar=0.6))
+        # tepi: satu bidang gelap sedikit lebih lebar di bawah garis (tampak sebagai pinggiran 2 mm x s)
+        v.append(bidang(f'bahaya_tepi{i}', _p(x), _p(y), z_lantai() + _p(0.0002), _p(L + 2 * te), _p(w + 2 * te),
                         (0.08, 0.08, 0.08), yaw=yaw, kasar=0.7))
     v += visual_sambungan_lantai()
     return v
@@ -566,7 +659,7 @@ def visual_sambungan_lantai() -> list[str]:
 
 
 def rasio_garis_bahaya() -> float:
-    """Panjang / lebar satu sisi garis bahaya (= jumlah pasang garis di tekstur, agar garis tidak memanjang)."""
+    """Panjang / lebar satu bidang garis bahaya (= jumlah pasang garis di tekstur): sisi persegi konveyor."""
     return (2 * BAHAYA_SETENGAH + BAHAYA_LEBAR) / BAHAYA_LEBAR
 
 
@@ -588,22 +681,37 @@ def _kuning(nama, x, y, z, sx, sy, sz, yaw=0.0) -> str:
 def bay_pagar() -> dict[str, list[tuple]]:
     """Ruas pagar per sisi: (awal, akhir, jenis) di sepanjang sisi (skala 1). jenis: jaring, bukaan, pintu.
     Sisi kiri/kanan berjalan di y dari depan ke belakang; sisi belakang di x dari kiri ke kanan."""
+    g = sel()
     b = BUKAAN_LEBAR / 2
     yb, ya = SABUK_Y
-    samping = [(PAGAR_Y_DEPAN, yb - b, 'jaring'), (yb - b, yb + b, 'bukaan'), (yb + b, ya - b, 'jaring'),
+    samping = [(g['y_depan'], yb - b, 'jaring'), (yb - b, yb + b, 'bukaan'), (yb + b, ya - b, 'jaring'),
                (ya - b, ya + b, 'bukaan')]
-    n = round(2 * PAGAR_X / PAGAR_PANEL)
-    belakang = [(-PAGAR_X + k * 2 * PAGAR_X / n, -PAGAR_X + (k + 1) * 2 * PAGAR_X / n, 'jaring') for k in range(n)]
-    return {'kiri': samping + [(ya + b, PAGAR_Y, 'pintu')],
-            'kanan': samping + [(ya + b, PAGAR_Y, 'jaring')],
+    xk, xn = g['x_kiri'], g['x_kanan']
+    n = n_panel_belakang(g)
+    belakang = [(xk + k * (xn - xk) / n, xk + (k + 1) * (xn - xk) / n, 'jaring') for k in range(n)]
+    return {'kiri': samping + [(ya + b, g['y_belakang'], 'pintu')],
+            'kanan': samping + [(ya + b, g['y_belakang'], 'jaring')],
             'belakang': belakang}
+
+
+def n_panel_belakang(g: dict) -> int:
+    return max(2, int(round((g['x_kanan'] - g['x_kiri']) / PAGAR_PANEL)))
+
+
+def lampu_kerja_u(g: dict | None = None) -> tuple[float, float]:
+    """x tiang kedua dari kiri dan dari kanan di pagar belakang (rumah lampu kerja)."""
+    g = g or sel()
+    n = n_panel_belakang(g)
+    w = (g['x_kanan'] - g['x_kiri']) / n
+    return (g['x_kiri'] + w, g['x_kanan'] - w)
 
 
 def _titik(sisi: str, u: float) -> tuple[float, float, float]:
     """(x, y, yaw) titik pada sisi pagar di koordinat sepanjang sisi u (skala 1)."""
+    g = sel()
     if sisi == 'belakang':
-        return u, PAGAR_Y, 0.0
-    return (-PAGAR_X if sisi == 'kiri' else PAGAR_X), u, math.pi / 2
+        return u, g['y_belakang'], 0.0
+    return (g['x_kiri'] if sisi == 'kiri' else g['x_kanan']), u, math.pi / 2
 
 
 def visual_pagar() -> list[str]:
@@ -662,7 +770,12 @@ def _papan_peringatan() -> list[str]:
     kanan: satu papan menghadap ke luar (+x), terlihat dari kamera depan_miring."""
     v = []
     z = PAGAR_TINGGI - DALAM - 0.11
-    tempat = [('belakang', -0.24, -math.pi / 2), ('belakang', 0.24, -math.pi / 2), ('kanan', 0.30, 0.0)]
+    g = sel()
+    n = n_panel_belakang(g)
+    w = (g['x_kanan'] - g['x_kiri']) / n
+    ya_b = SABUK_Y[1] + BUKAAN_LEBAR / 2
+    tempat = [('belakang', g['x_kiri'] + 1.5 * w, -math.pi / 2), ('belakang', g['x_kanan'] - 1.5 * w, -math.pi / 2),
+              ('kanan', (ya_b + g['y_belakang']) / 2, 0.0)]
     for i, (sisi, u, yaw_muka) in enumerate(tempat):
         x, y, _ = _titik(sisi, u)
         n = (0.0, -1.0) if sisi == 'belakang' else (1.0, 0.0)          # arah muka papan
@@ -679,23 +792,37 @@ def _papan_peringatan() -> list[str]:
     return v
 
 
+MENARA_WARNA = ((0.10, 0.85, 0.20), (0.95, 0.70, 0.05), (0.90, 0.08, 0.06))   # hijau, kuning, merah
+MENARA_REDUP = 0.55
+
+
+def nama_menara(sisi: str, i: int) -> str:
+    """Nama visual tabung lampu tumpuk: sisi kiri/kanan, i = 0 hijau, 1 kuning, 2 merah."""
+    return f'menara_{sisi}_{i}'
+
+
 def _lampu_menara() -> list[str]:
-    """Lampu menara statis merah-kuning-hijau di puncak tiang depan kanan (dekat E-stop): dudukan gelap,
-    tiga tabung warna (hanya hijau menyala, sel berjalan), tutup abu. Malam D6."""
-    x, y = PAGAR_X, PAGAR_Y_DEPAN
+    """Dua lampu tumpuk merah-kuning-hijau di puncak tiang depan kiri dan kanan (poles visual4 E1: kiri =
+    cermin kanan): dudukan gelap, tiga tabung warna, tutup abu. Statis (hijau menyala) kecuali mode --terus
+    (plugin G2 mengubah material saat runtime, poles visual4 E2)."""
+    g = sel()
     z = -DALAM + PAGAR_TINGGI
     r, t = 0.009, 0.014
-    v = [silinder('menara_dudukan', _p(x), _p(y), _p(z + 0.004), _p(0.008), _p(0.008), PANEL, kasar=0.5),
-         silinder('menara_tiang', _p(x), _p(y), _p(z + 0.014), _p(0.003), _p(0.012), ALUMINIUM, kasar=0.3,
-                  logam=0.6)]
-    zc = z + 0.020
-    for i, (rgb, nyala) in enumerate((((0.10, 0.85, 0.20), True), ((0.95, 0.70, 0.05), False),
-                                      ((0.90, 0.08, 0.06), False))):
-        warna = rgb if nyala else tuple(0.55 * c for c in rgb)
-        v.append(silinder(f'menara_{i}', _p(x), _p(y), _p(zc + (i + 0.5) * t), _p(r), _p(t * 0.96), warna,
-                          emisi=tuple(0.9 * c for c in rgb) if nyala else None, kasar=0.25))
-    v.append(silinder('menara_tutup', _p(x), _p(y), _p(zc + 3 * t + 0.002), _p(r), _p(0.004), (0.55, 0.56, 0.58),
-                      kasar=0.4))
+    v = []
+    for sisi, x in (('kanan', g['x_kanan']), ('kiri', g['x_kiri'])):
+        y = g['y_depan']
+        v += [silinder(f'menara_{sisi}_dudukan', _p(x), _p(y), _p(z + 0.004), _p(0.008), _p(0.008), PANEL,
+                       kasar=0.5),
+              silinder(f'menara_{sisi}_tiang', _p(x), _p(y), _p(z + 0.014), _p(0.003), _p(0.012), ALUMINIUM,
+                       kasar=0.3, logam=0.6)]
+        zc = z + 0.020
+        for i, rgb in enumerate(MENARA_WARNA):
+            nyala = i == 0
+            warna = rgb if nyala else tuple(MENARA_REDUP * c for c in rgb)
+            v.append(silinder(nama_menara(sisi, i), _p(x), _p(y), _p(zc + (i + 0.5) * t), _p(r), _p(t * 0.96),
+                              warna, emisi=tuple(0.9 * c for c in rgb) if nyala else None, kasar=0.25))
+        v.append(silinder(f'menara_{sisi}_tutup', _p(x), _p(y), _p(zc + 3 * t + 0.002), _p(r), _p(0.004),
+                          (0.55, 0.56, 0.58), kasar=0.4))
     return v
 
 
@@ -745,12 +872,16 @@ def _pintu(nm, sisi, u0, u1, zl, zt, tt, tr) -> list[str]:
 def kunci_jaring_dipakai() -> set[str]:
     """Nama tekstur jaring yang dipakai visual_pagar (untuk tekstur.semua_tekstur)."""
     import re
-    return set(re.findall(r'(jaring_\d+x\d+)\.png', ''.join(visual_pagar())))
+    out = set()
+    for sk in SKENARIO_SEL:
+        with atur_sel(sk):
+            out |= set(re.findall(r'(jaring_\d+x\d+)\.png', ''.join(visual_pagar())))
+    return out
 
 
 def _estop() -> list[str]:
     """Tombol E-stop: kotak kuning di tiang depan sisi kanan, jamur merah menghadap ke depan (-y)."""
-    x, y = PAGAR_X, PAGAR_Y_DEPAN
+    x, y = sel()['x_kanan'], sel()['y_depan']
     z = -DALAM + 0.27
     return [kotak('estop_kotak', _p(x), _p(y - 0.012), _p(z), _p(0.022), _p(0.014), _p(0.022), KUNING_PAGAR,
                   kasar=0.45),
@@ -767,9 +898,11 @@ def _estop() -> list[str]:
                   _p(z - 0.011 + DALAM), PANEL, kasar=0.6)]
 
 
-def visual_sel() -> str:
-    """Semua visual tambahan untuk link `lantai`: garis bahaya, pagar, lampu kerja, pedestal lengan."""
-    return ''.join(visual_garis_bahaya() + visual_pagar() + visual_lampu_kerja() + visual_pedestal())
+def visual_sel(skenario: str = 'konveyor') -> str:
+    """Semua visual tambahan untuk link `lantai`: garis bahaya, pagar, lampu kerja, pedestal lengan.
+    Garis bahaya dan pagar mengikuti kotak kerja skenario (konveyor atau meja; geometri_sel)."""
+    with atur_sel(skenario):
+        return ''.join(visual_garis_bahaya() + visual_pagar() + visual_lampu_kerja() + visual_pedestal())
 
 
 # Cahaya pabrik (A6). Hanya matahari yang memberi bayangan (satu peta bayangan: murah); cahaya isi dan
@@ -780,21 +913,25 @@ MATAHARI_DIFUS = 0.95         # sebelumnya 0.8 (world tahap 3; diganti hanya di 
 MATAHARI_ARAH = (-0.45, 0.30, -0.84)   # sebelumnya (-0.5, 0.1, -0.9): bayangan jatuh ke depan-kanan
 ISI_DIFUS = 0.20              # lampu isi terarah (sebelumnya 0.28)
 PENGISI_DIFUS = 0.22          # lampu titik pengisi (sebelumnya 0.35)
-LAMPU_KERJA_U = (-0.36, 0.36)  # tiang pagar belakang (skala 1; tiang tiap PAGAR_PANEL dari -PAGAR_X)
 LAMPU_KERJA_TINGGI = 0.05     # di atas puncak pagar (skala 1)
 WARNA_LAMPU = (1.0, 0.96, 0.88)
 
 
-def lampu() -> str:
+def lampu(skenario: str = 'konveyor') -> str:
     """Lampu tambahan (tanpa bayangan); matahari world tahap 3 tetap satu-satunya pemberi bayangan."""
+    with atur_sel(skenario):
+        return _lampu()
+
+
+def _lampu() -> str:
     out = (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
            f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>{ISI_DIFUS} {ISI_DIFUS} {ISI_DIFUS * 1.05:.3g} 1</diffuse>'
            f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
     z = _p(-DALAM + PAGAR_TINGGI + LAMPU_KERJA_TINGGI)
-    for i, u in enumerate(LAMPU_KERJA_U):
+    for i, u in enumerate(lampu_kerja_u()):
         c = ' '.join(f'{0.55 * w:.3g}' for w in WARNA_LAMPU)
         out += (f'<light type="spot" name="lampu_kerja_{i}"><cast_shadows>false</cast_shadows>'
-                f'<pose>{_p(u)} {_p(PAGAR_Y - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
+                f'<pose>{_p(u)} {_p(sel()["y_belakang"] - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
                 f'<specular>0.1 0.1 0.1 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction>'
                 f'<attenuation><range>{_p(2.5)}</range><constant>0.5</constant><linear>0.01</linear>'
                 f'<quadratic>0.0</quadratic></attenuation>'
@@ -807,8 +944,8 @@ def visual_lampu_kerja() -> list[str]:
     """Rumah lampu kerja di puncak tiang pagar belakang: lengan pendek + kotak lampu dengan muka bercahaya."""
     out = []
     z0 = -DALAM + PAGAR_TINGGI
-    for i, u in enumerate(LAMPU_KERJA_U):
-        x, y = u, PAGAR_Y
+    for i, u in enumerate(lampu_kerja_u()):
+        x, y = u, sel()['y_belakang']
         out.append(kotak(f'lampu_kerja_{i}_tiang', _p(x), _p(y), _p(z0 + 0.5 * LAMPU_KERJA_TINGGI), _p(0.006),
                          _p(0.006), _p(LAMPU_KERJA_TINGGI), PORTAL_DUDUKAN, kasar=0.6))
         out.append(kotak(f'lampu_kerja_{i}_rumah', _p(x), _p(y - 0.01), _p(z0 + LAMPU_KERJA_TINGGI), _p(0.06),

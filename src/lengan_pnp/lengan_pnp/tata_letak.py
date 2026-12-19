@@ -172,10 +172,13 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
             f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
             '<linear>0.02</linear><quadratic>0.0</quadratic></attenuation></light>\n' + sensor_kamera)
     assert '<world name="lengan">' in dasar
-    dasar = _lantai_industri(dasar)
+    # poles visual4 E1: garis bahaya dan pagar mengikuti kotak kerja skenario (sel konveyor bila potongan world
+    # memuat model konveyor; selain itu skenario meja tahap 7)
+    skenario = 'konveyor' if '<model name="konveyor">' in sensor_kamera else 'meja'
+    dasar = _lantai_industri(dasar, skenario)
     dasar = _matahari(dasar)
     blok = blok.replace('<background>0.75 0.8 0.85 1</background>', '<background>0.70 0.74 0.78 1</background>')
-    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(), 1)
+    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(skenario), 1)
 
 
 def _matahari(dasar: str) -> str:
@@ -193,12 +196,12 @@ def _matahari(dasar: str) -> str:
     return dasar[:i] + m + dasar[j:]
 
 
-def _lantai_industri(dasar: str) -> str:
+def _lantai_industri(dasar: str, skenario: str = 'konveyor') -> str:
     """Ganti <visual> lantai world tahap 3 dengan tampilan pabrik; hanya visual di link lantai."""
     import re
     i = dasar.index('<model name="lantai">')
     j = dasar.index('</model>', i)
-    model, n = re.subn(r'<visual name="visual">.*?</visual>', lambda _: TP.visual_lantai() + TP.visual_sel(),
+    model, n = re.subn(r'<visual name="visual">.*?</visual>', lambda _: TP.visual_lantai() + TP.visual_sel(skenario),
                        dasar[i:j], flags=re.S)
     assert n == 1
     return dasar[:i] + model + dasar[j:]

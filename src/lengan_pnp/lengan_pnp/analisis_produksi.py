@@ -318,7 +318,7 @@ def analisis(folder: Path, proses: int = 8) -> dict:
         tc = pt['t_potong'] + off
         mulai_sesudah = [x for x in kj if x['jenis'] in ('lekat', 'lepas', 'pindah', 'cek_letak')
                          and x['t_sim'] > tc + 1e-6]
-        gerak_sesudah = [x for x in kj if x['jenis'] == 'gerak' and x['t_jadwal'] > tc + 1e-6]
+        gerak_sesudah = [x for x in kj if x['jenis'] in ('gerak', 'putar') and x['t_jadwal'] > tc + 1e-6]
         batal = [x for x in kj if x['jenis'] == 'batal' and abs(x['t_jadwal'] - (tc - 1e-6)) < 1e-6]
         # referensi terekam setelah t_c sama dengan rencana potong (awalan + ke HOME)
         traj = AM.gabung([AM.Segmen(np.array(sg['q0']), np.array(sg['q1']), sg['durasi'], sg['jenis'], sg['label'],

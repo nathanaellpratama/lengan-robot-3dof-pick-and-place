@@ -160,3 +160,20 @@ def test_segmen_pulang_unik_empat_pose_dan_semua_titik_potong_tanpa_objek(r6):
     for p in r6.potong:                                      # titik potong: lengan tidak membawa objek
         sebelum = r6.segmen[p.i_seg - 1]
         assert not sebelum.bawa or sebelum.label.startswith('naik_letak')
+
+
+def test_visual4_kubus_dilepas_lurus_dan_diputar_meja_putar():
+    import math
+    r = P.buat(4)
+    pindah = [e for e in r.kejadian if e.jenis == 'pindah']
+    assert pindah and all(e.yaw == 0.0 for e in pindah)
+    put = [e for e in r.kejadian if e.jenis == 'putar']
+    assert len(put) == 4
+    for e in put:
+        assert e.yaw in (P.yaw_ambil('masuk_atas'), P.yaw_ambil('masuk_bawah'))
+        assert abs(math.degrees(e.yaw)) == pytest.approx(35.0, abs=1e-9)
+    # pelepasan ke sabuk: di tengah lebar sabuk (y = y pusat sabuk)
+    ke_sabuk = [e for e in pindah if abs(e.z - (KV.H_SABUK + MI.A / 2)) < 1e-12]
+    assert ke_sabuk
+    for e in ke_sabuk:
+        assert any(abs(e.y - s.pusat[1]) < 1e-12 for s in KV.sabuk().values())

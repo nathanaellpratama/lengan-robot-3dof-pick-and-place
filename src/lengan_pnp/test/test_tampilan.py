@@ -1,4 +1,5 @@
 """Cabang visual: potongan tampilan hanya berisi visual, tidak menutupi objek/stasiun, dan tekstur sesuai."""
+import math
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -10,6 +11,7 @@ from lengan_kinematika import kinematika as K
 from lengan_kinematika import skala as SK
 from lengan_pnp import konveyor as KV
 from lengan_pnp import tampilan as TP
+from lengan_pnp import tata_letak as TL
 from lengan_pnp import tekstur as TX
 
 MEDIA = Path(__file__).resolve().parents[1] / 'media'
@@ -210,3 +212,47 @@ def test_cahaya_satu_pemberi_bayangan_dan_pbr_terbatas():
     assert fisika(w) == fisika(dasar)
     for m in re.findall(r'<metalness>([^<]+)</metalness>', TP.visual_sel()):
         assert float(m) <= TP.LOGAM_MAKS
+
+
+def test_visual4_garis_bahaya_dan_pagar_seimbang():
+    # poles visual4 E1: garis bahaya = kotak kerja + margin sama; pagar = garis + jarak sama di tiga sisi
+    from lengan_eksperimen import skenario as S
+    assert TP.STASIUN_RHO == pytest.approx(KV.RHO / SK.S)
+    assert TP.HOME == pytest.approx(tuple(S.HOME))
+    mx, my = TL.MEJA_PUSAT[0] / SK.S, TL.MEJA_PUSAT[1] / SK.S
+    sx, sy = TL.MEJA_UKURAN[0] / SK.S, TL.MEJA_UKURAN[1] / SK.S
+    assert TP.MEJA_KOTAK == pytest.approx((mx - sx / 2, mx + sx / 2, my - sy / 2, my + sy / 2))
+    for sk in TP.SKENARIO_SEL:
+        g = TP.geometri_sel(sk)
+        k, b = g['kerja'], g['bahaya']
+        m = (k[0] - b[0], b[1] - k[1], k[2] - b[2], b[3] - k[3])
+        assert m == pytest.approx((TP.BAHAYA_MARGIN,) * 4)
+        d = (b[0] - g['x_kiri'], g['x_kanan'] - b[1], g['y_belakang'] - b[3], b[2] - g['y_depan'])
+        assert d == pytest.approx((TP.PAGAR_JARAK + TP.BAHAYA_LEBAR / 2,) * 4)
+    g = TP.geometri_sel('konveyor')
+    assert g['bahaya'] == pytest.approx((-g['bahaya'][1], g['bahaya'][1], -g['bahaya'][1], g['bahaya'][1]))
+    # semua stasiun + kardus visual di dalam kotak kerja
+    w = TP.ukuran_kardus_visual(0.03)[0] / math.sqrt(2)
+    for n in KV.STASIUN:
+        x, y = (c / SK.S for c in KV.stasiun(n))
+        assert abs(x) + w <= g['kerja'][1] + 1e-12 and abs(y) + w <= g['kerja'][3] + 1e-12
+
+
+def test_visual4_dua_lampu_tumpuk_cermin():
+    v = _visual(''.join(TP.visual_pagar())).findall('visual')
+    pos = {e.get('name'): [float(x) for x in e.find('pose').text.split()[:3]] for e in v}
+    for i in range(3):
+        a, b = pos[TP.nama_menara('kanan', i)], pos[TP.nama_menara('kiri', i)]
+        assert a[0] == pytest.approx(-b[0]) and a[1:] == pytest.approx(b[1:])
+
+
+def test_visual4_pad_bingkai_di_yaw_diam():
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(KV.visual_konveyor())
+    pos = {e.get('name'): [float(x) for x in e.find('pose').text.split()] for e in root.iter('visual')}
+    for n in KV.STASIUN:
+        sx, sy = KV.stasiun(n)
+        p = [pos[KV.nama_pad(n, k)] for k in range(4)]
+        assert np.mean([q[0] for q in p]) == pytest.approx(sx, abs=1e-9)
+        assert np.mean([q[1] for q in p]) == pytest.approx(sy, abs=1e-9)
+        assert abs(math.degrees(KV.yaw_pad(n))) == pytest.approx(35.0, abs=1e-6)

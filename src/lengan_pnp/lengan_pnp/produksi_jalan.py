@@ -313,7 +313,7 @@ def jalankan(a) -> int:
                     dibaca += 1
                     jenis, objek, tj, ok = v[0], v[1], float(v[2]), v[5] == '1'
                     if jenis in ('tambah_lekat', 'tambah_gerak', 'tambah_pindah', 'tambah_lepas',
-                                 'tambah_cek_letak', 'batal') and not ok:
+                                 'tambah_cek_letak', 'tambah_putar', 'batal') and not ok:
                         status['terlambat'].append(b)
                     if jenis == 'lekat' and not ok:
                         k = cari_transfer(r, objek, tj, 't_lekat', 'lekat')

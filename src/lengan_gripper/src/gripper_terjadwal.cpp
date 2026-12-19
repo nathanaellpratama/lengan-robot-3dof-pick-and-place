@@ -21,6 +21,19 @@
 // Tambahan mode produksi (FASE 2; tidak dipakai mode lama, jadi mode lama tidak berubah):
 //   pindah    : teleport objek (pose world x, y, z, yaw; Model::SetWorldPoseCmd) bila tidak terlekat,
 //               untuk kolam kubus yang didaur ulang.
+//   putar     : meja putar stasiun (poles visual4 E1, hanya mode produksi): objek diputar di tempat
+//               ke yaw world `yaw` dengan laju maks `vx` rad/s (perintah kecepatan sudut tiap langkah,
+//               umpan balik yaw, kecepatan linear nol); mulai pada t SETELAH gerak objek itu selesai,
+//               lalu satu langkah perintah nol dan perintah dilepas; dicatat seperti gerak.
+//   lampu     : (poles visual4 E2) ubah keadaan lampu tumpuk: objek = "menara", x = 0 hijau / 1 kuning /
+//               2 merah (dijadwalkan perencana dari segmen rencana; berhenti bersih menambah merah).
+//   sel_aktif (opsional, elemen <sel_aktif>; hanya mode --terus): indikator dan sabuk bergerak, HANYA
+//               tampilan (material visual lewat komponen VisualCmd; model rusuk sabuk tanpa collision dan
+//               tanpa gravitasi digerakkan dengan perintah kecepatan). Laju sabuk = perintah kecepatan
+//               `gerak` objek yang sedang berada di sabuk itu (sumber yang sama dengan sabuk fisik).
+//               Lampu portal: hijau bila sabuk berjalan; LED sensor stasiun ambil: hijau bila kubus
+//               berhenti di stasiun; pad ambil terang bila kubus siap (diam, tidak diputar); pad taruh
+//               terang bila objek terlekat berada di atas stasiun itu (lengan menaruh).
 //   cek_letak : catat jarak horizontal dan |dz| objek ke (x, y, z) harapan; berhasil bila
 //               <= tol_letak_xy dan <= tol_letak_z (deteksi gagal letak saat run).
 //   berkas_perintah (opsional; hanya bila parameter diberikan): berkas teks yang ditambah runner, dibaca
@@ -49,6 +62,9 @@
 #include <gz/sim/components/LinearVelocityCmd.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/Visual.hh>
+#include <gz/sim/components/VisualCmd.hh>
+#include <gz/msgs/visual.pb.h>
 
 #include <algorithm>
 #include <chrono>
@@ -80,7 +96,24 @@ struct Kejadian
   bool aktif{false};      // gerak sedang berjalan
   bool henti{false};      // gerak: langkah perintah nol sudah dikirim
   gz::math::Vector3d target;  // gerak: posisi akhir = posisi awal + v (t_akhir - t)
+  gz::math::Vector3d v_perintah;  // gerak: perintah kecepatan world langkah ini (untuk sabuk bergerak)
+  double yaw0{0.0}, t0{0.0};      // putar: yaw dan waktu saat mulai
+  bool v_ada{false};
   double sisa_akhir{0.0}, t_selesai{0.0};
+};
+
+struct SabukAktif
+{
+  std::string nama, jenis;         // jenis: masuk | keluar
+  double x0{0}, x1{0}, y{0}, lebar{0};
+  double sx{0}, sy{0};             // stasiun
+  std::string garis;               // model rusuk (kosong: tanpa sabuk bergerak)
+  double periode{0}, x_dasar{0};
+  std::string lampu_hijau, lampu_merah, led, pad;
+  gz::math::Color warna_pad;
+  Entity m_garis{kNullEntity};
+  double v{0.0};                   // laju sabuk langkah ini (m/s, arah x)
+  int jalan{-1}, deteksi{-1}, pad_terang{-1};
 };
 
 struct Objek
@@ -114,6 +147,7 @@ public:
     auto topik = e->Get<std::string>("topik_perintah", "").first;
     if (!topik.empty())
       node_.Subscribe(topik, &GripperTerjadwal::terima_perintah, this);
+    if (e->HasElement("sel_aktif")) baca_sel(e->GetElement("sel_aktif"));
     std::istringstream ss(e->Get<std::string>("sendi", "joint1 joint2 joint3").first);
     for (std::string s; ss >> s;) nama_sendi_.push_back(s);
     for (auto o = e->FindElement("objek"); o; o = o->GetNextElement("objek"))
@@ -147,6 +181,8 @@ public:
       for (auto &n : nama_objek_)
         f_pose_ << "," << n << "_x," << n << "_y," << n << "_z," << n << "_qw," << n << "_qx,"
                 << n << "_qy," << n << "_qz," << n << "_lekat";
+      for (auto &sb : sabuk_)            // sel aktif: posisi x model rusuk sabuk (cek E3)
+        if (!sb.garis.empty()) f_pose_ << ",garis_" << sb.nama << "_x";
       f_pose_ << "\n";
     }
     f_kejadian_ << std::setprecision(17);
@@ -164,13 +200,16 @@ public:
     for (auto &k : kejadian_) {
       if (k.selesai) continue;
       if (k.jenis == "gerak") { gerak(k, t, dt, _ecm); continue; }
+      if (k.jenis == "putar") { putar(k, t, dt, _ecm); continue; }
       if (t + 1e-9 < k.t) continue;
       k.selesai = true;
       if (k.jenis == "lekat") lekat(k, t, _info.iterations, _ecm);
       else if (k.jenis == "lepas") lepas(k, t, _info.iterations, _ecm);
       else if (k.jenis == "pindah") pindah(k, t, _info.iterations, _ecm);
       else if (k.jenis == "cek_letak") cek_letak(k, t, _info.iterations, _ecm);
+      else if (k.jenis == "lampu") { menara_ = static_cast<int>(std::lround(k.x)); catat(k, t, _info.iterations, true, k.x, NAN, NAN, NAN); }
     }
+    if (sel_aktif_) perbarui_sel(t, _info.iterations, _ecm);
     if (f_pose_.is_open() && (_info.iterations % static_cast<uint64_t>(pose_setiap_) == 0))
       tulis_pose(t, _info.iterations, _ecm);
   }
@@ -227,7 +266,7 @@ private:
       } else if (perintah == "tambah") {
         Kejadian kj;
         ss >> kj.jenis >> kj.objek >> kj.t >> kj.t_akhir >> kj.vx >> kj.vy >> kj.x >> kj.y >> kj.z >> kj.yaw;
-        bool ok = !ss.fail() && objek_.count(kj.objek) && kj.t >= t;
+        bool ok = !ss.fail() && (objek_.count(kj.objek) || kj.jenis == "lampu") && kj.t >= t;
         if (!ss.fail()) { kejadian_.push_back(kj); tambah_ada = true; }
         if (f_kejadian_.is_open())
           f_kejadian_ << "tambah_" << kj.jenis << "," << kj.objek << "," << kj.t << "," << t << "," << it << ","
@@ -359,7 +398,10 @@ private:
       if (v.Length() > laju) v = v.Normalized() * laju;
       // LinearVelocityCmd di frame MODEL: kecepatan world diputar balik dengan orientasi model
       atur_kecepatan(m, pose.Rot().RotateVectorReverse(v), _ecm);
+      k.v_perintah = v;
+      k.v_ada = true;
     } else if (!k.henti) {
+      k.v_ada = false;
       atur_kecepatan(m, gz::math::Vector3d::Zero, _ecm);   // satu langkah perintah nol
       k.henti = true;
       k.sisa_akhir = sisa.Length();
@@ -374,16 +416,211 @@ private:
     }
   }
 
-  static void atur_kecepatan(Entity m, const gz::math::Vector3d &v, EntityComponentManager &_ecm)
+  // ---------------------------------------------------------------- sel aktif (tampilan saja)
+  static gz::math::Color warna(const std::string &teks)
   {
+    std::istringstream ss(teks);
+    double r = 1, g = 1, b = 1;
+    ss >> r >> g >> b;
+    return gz::math::Color(r, g, b, 1);
+  }
+
+  void baca_sel(const sdf::ElementPtr &e)
+  {
+    sel_aktif_ = true;
+    redup_ = e->Get<double>("redup", 0.35).first;
+    menara_ = e->Get<int>("menara_awal", 1).first;
+    std::istringstream sm(e->Get<std::string>("menara", "").first);
+    for (std::string n; sm >> n;) menara_nama_.push_back(n);
+    std::istringstream sw(e->Get<std::string>("warna_menara", "0.1 0.85 0.2 0.95 0.7 0.05 0.9 0.08 0.06").first);
+    for (int i = 0; i < 3; ++i) {
+      double r, g, b;
+      sw >> r >> g >> b;
+      warna_menara_[i] = gz::math::Color(r, g, b, 1);
+    }
+    warna_hijau_ = warna(e->Get<std::string>("warna_hijau", "0.1 0.9 0.2").first);
+    warna_merah_ = warna(e->Get<std::string>("warna_merah", "0.95 0.08 0.06").first);
+    tol_sensor_ = e->Get<double>("tol_sensor", 0.02).first;
+    for (auto b = e->FindElement("sabuk"); b; b = b->GetNextElement("sabuk")) {
+      SabukAktif s;
+      s.nama = b->Get<std::string>("nama");
+      s.jenis = b->Get<std::string>("jenis");
+      s.x0 = b->Get<double>("x0");
+      s.x1 = b->Get<double>("x1");
+      s.y = b->Get<double>("y");
+      s.lebar = b->Get<double>("lebar");
+      s.sx = b->Get<double>("sx");
+      s.sy = b->Get<double>("sy");
+      s.garis = b->Get<std::string>("garis", "").first;
+      s.periode = b->Get<double>("periode", 0.0).first;
+      s.x_dasar = b->Get<double>("x_dasar", 0.0).first;
+      s.lampu_hijau = b->Get<std::string>("lampu_hijau", "").first;
+      s.lampu_merah = b->Get<std::string>("lampu_merah", "").first;
+      s.led = b->Get<std::string>("led", "").first;
+      s.pad = b->Get<std::string>("pad", "").first;
+      s.warna_pad = warna(b->Get<std::string>("warna_pad", "1 1 1").first);
+      sabuk_.push_back(s);
+    }
+  }
+
+  Entity visual(const std::string &nama, EntityComponentManager &_ecm)
+  {
+    auto it = visual_.find(nama);
+    if (it != visual_.end()) return it->second;
+    Entity v = _ecm.EntityByComponents(gz::sim::components::Name(nama), gz::sim::components::Visual());
+    if (v != kNullEntity) visual_[nama] = v;
+    return v;
+  }
+
+  // material visual: menyala = warna penuh + emisi; padam = warna x redup, tanpa emisi
+  void atur_lampu(const std::string &nama, const gz::math::Color &c, bool nyala, EntityComponentManager &_ecm)
+  {
+    Entity v = visual(nama, _ecm);
+    if (v == kNullEntity) return;
+    std::pair<double, bool> kunci(static_cast<double>(c.R() + 2 * c.G() + 4 * c.B()), nyala);
+    auto lama = keadaan_lampu_.find(nama);
+    if (lama != keadaan_lampu_.end() && lama->second == kunci) return;
+    keadaan_lampu_[nama] = kunci;
+    const double f = nyala ? 1.0 : redup_;
+    gz::math::Color d(c.R() * f, c.G() * f, c.B() * f, 1);
+    gz::math::Color em = nyala ? gz::math::Color(0.9 * c.R(), 0.9 * c.G(), 0.9 * c.B(), 1)
+                               : gz::math::Color(0, 0, 0, 1);
+    gz::msgs::Visual msg;
+    msg.set_name(nama);
+    msg.set_id(v);
+    gz::msgs::Set(msg.mutable_material()->mutable_ambient(), d);
+    gz::msgs::Set(msg.mutable_material()->mutable_diffuse(), d);
+    gz::msgs::Set(msg.mutable_material()->mutable_emissive(), em);
+    auto *cmd = _ecm.Component<gz::sim::components::VisualCmd>(v);
+    if (!cmd) {
+      _ecm.CreateComponent(v, gz::sim::components::VisualCmd(msg));
+    } else {
+      cmd->Data() = msg;
+      _ecm.SetChanged(v, gz::sim::components::VisualCmd::typeId,
+                      gz::sim::ComponentState::OneTimeChange);
+    }
+  }
+
+  void perbarui_sel(double t, uint64_t it, EntityComponentManager &_ecm)
+  {
+    (void)t;
+    // laju sabuk = perintah gerak objek yang berada di wilayah sabuk itu (langkah ini)
+    for (auto &s : sabuk_) s.v = 0.0;
+    for (auto &k : kejadian_) {
+      if (k.jenis != "gerak" || !k.aktif || k.selesai || !k.v_ada) continue;
+      auto it_o = objek_.find(k.objek);
+      if (it_o == objek_.end()) continue;
+      auto p = gz::sim::worldPose(it_o->second.model, _ecm).Pos();
+      for (auto &s : sabuk_)
+        if (p.X() >= s.x0 && p.X() <= s.x1 && std::abs(p.Y() - s.y) <= s.lebar / 2) s.v = k.v_perintah.X();
+    }
+    for (auto &s : sabuk_) {
+      // sabuk bergerak: model rusuk dibawa dengan laju sabuk, dikembalikan satu periode (pola periodik)
+      if (!s.garis.empty()) {
+        if (s.m_garis == kNullEntity)
+          s.m_garis = _ecm.EntityByComponents(gz::sim::components::Name(s.garis), gz::sim::components::Model());
+        if (s.m_garis != kNullEntity) {
+          auto pg = gz::sim::worldPose(s.m_garis, _ecm);
+          if (pg.Pos().X() - s.x_dasar >= s.periode)
+            gz::sim::Model(s.m_garis).SetWorldPoseCmd(
+                _ecm, gz::math::Pose3d(pg.Pos().X() - s.periode, pg.Pos().Y(), pg.Pos().Z(), 0, 0, 0));
+          atur_kecepatan(s.m_garis, gz::math::Vector3d(s.v, 0, 0), _ecm);
+        }
+      }
+    }
+    if (it % 10 != 0 && inisialisasi_lampu_) return;    // lampu: tiap 10 langkah cukup untuk tampilan
+    inisialisasi_lampu_ = true;
+    for (size_t i = 0; i < menara_nama_.size(); ++i) {
+      for (int j = 0; j < 3; ++j)
+        atur_lampu(menara_nama_[i] + "_" + std::to_string(j), warna_menara_[j], j == menara_, _ecm);
+    }
+    for (auto &s : sabuk_) {
+      bool jalan = std::abs(s.v) > 1e-6;
+      if (!s.lampu_hijau.empty()) atur_lampu(s.lampu_hijau, warna_hijau_, jalan, _ecm);
+      if (!s.lampu_merah.empty()) atur_lampu(s.lampu_merah, warna_merah_, !jalan, _ecm);
+      bool deteksi = false, siap = false, menaruh = false;
+      for (auto &[n, o] : objek_) {
+        auto p = gz::sim::worldPose(o.link, _ecm).Pos();
+        double d = std::hypot(p.X() - s.sx, p.Y() - s.sy);
+        if (s.jenis == "masuk" && o.sendi == kNullEntity && d <= tol_sensor_) {
+          bool dibawa = false, diputar = false;
+          for (auto &k : kejadian_) {
+            if (k.objek != n || !k.aktif || k.selesai) continue;
+            if (k.jenis == "gerak") dibawa = true;
+            if (k.jenis == "putar") diputar = true;
+          }
+          if (!dibawa) deteksi = true;
+          if (!dibawa && !diputar) siap = true;
+        }
+        if (s.jenis == "keluar" && o.sendi != kNullEntity && d <= tol_sensor_) menaruh = true;
+      }
+      if (!s.led.empty()) {
+        atur_lampu(s.led, deteksi ? warna_hijau_ : warna_merah_, true, _ecm);
+      }
+      if (!s.pad.empty()) {
+        bool terang = s.jenis == "masuk" ? siap : menaruh;
+        for (int k = 0; k < 4; ++k) atur_lampu(s.pad + "_" + std::to_string(k), s.warna_pad, terang, _ecm);
+      }
+    }
+  }
+
+  void putar(Kejadian &k, double t, double dt, EntityComponentManager &_ecm)
+  {
+    auto it_o = objek_.find(k.objek);
+    if (it_o == objek_.end() || t + 1e-9 < k.t) return;
+    if (!k.aktif) {
+      for (auto &g : kejadian_)            // tunggu sabuk selesai membawa objek ini
+        if (g.jenis == "gerak" && g.objek == k.objek && g.aktif && !g.selesai) return;
+      if (it_o->second.sendi != kNullEntity) {   // terlekat: tidak diputar
+        k.selesai = true;
+        catat(k, t, 0, false, NAN, NAN, NAN, NAN);
+        return;
+      }
+      k.aktif = true;
+      k.yaw0 = gz::sim::worldPose(it_o->second.model, _ecm).Rot().Yaw();
+      k.t0 = t;
+    }
+    Entity m = it_o->second.model;
+    auto pose = gz::sim::worldPose(m, _ecm);
+    // yaw acuan = rampa dari yaw awal ke target dengan laju vx; perintah = (acuan langkah berikut - yaw)/dt,
+    // dibatasi 10 vx (gesekan alas mengurangi kecepatan sudut tiap langkah, umpan balik mengejarnya)
+    const double delta = std::remainder(k.yaw - k.yaw0, 2.0 * M_PI);
+    const double T = std::abs(delta) / std::max(std::abs(k.vx), 1e-9);
+    const double frac = T > 0 ? std::min(1.0, (t + dt - k.t0) / T) : 1.0;
+    double galat_acuan = std::remainder(k.yaw0 + delta * frac - pose.Rot().Yaw(), 2.0 * M_PI);
+    double galat = std::remainder(k.yaw - pose.Rot().Yaw(), 2.0 * M_PI);
+    bool belum = frac < 1.0 || std::abs(galat) > 1e-3;   // 0.06 deg
+    if (!k.henti && belum && t < k.t_akhir + 2.0) {
+      const double wb = 10.0 * std::abs(k.vx);
+      double w = std::clamp(galat_acuan / dt, -wb, wb);
+      atur_kecepatan(m, gz::math::Vector3d::Zero, _ecm, w);
+    } else if (!k.henti) {
+      atur_kecepatan(m, gz::math::Vector3d::Zero, _ecm);
+      k.henti = true;
+      k.sisa_akhir = std::abs(galat);
+      k.t_selesai = t;
+    } else {
+      _ecm.RemoveComponent<gz::sim::components::LinearVelocityCmd>(m);
+      _ecm.RemoveComponent<gz::sim::components::AngularVelocityCmd>(m);
+      k.selesai = true;
+      if (f_kejadian_.is_open())
+        f_kejadian_ << "putar," << k.objek << "," << k.t << "," << k.t_selesai << ",0,1," << k.sisa_akhir
+                    << ",nan,nan,nan" << std::endl;
+    }
+  }
+
+  static void atur_kecepatan(Entity m, const gz::math::Vector3d &v, EntityComponentManager &_ecm,
+                             double wz = 0.0)
+  {
+    const gz::math::Vector3d w(0.0, 0.0, wz);
     if (!_ecm.Component<gz::sim::components::LinearVelocityCmd>(m))
       _ecm.CreateComponent(m, gz::sim::components::LinearVelocityCmd(v));
     else
       _ecm.SetComponentData<gz::sim::components::LinearVelocityCmd>(m, v);
     if (!_ecm.Component<gz::sim::components::AngularVelocityCmd>(m))
-      _ecm.CreateComponent(m, gz::sim::components::AngularVelocityCmd(gz::math::Vector3d::Zero));
+      _ecm.CreateComponent(m, gz::sim::components::AngularVelocityCmd(w));
     else
-      _ecm.SetComponentData<gz::sim::components::AngularVelocityCmd>(m, gz::math::Vector3d::Zero);
+      _ecm.SetComponentData<gz::sim::components::AngularVelocityCmd>(m, w);
   }
 
   void catat(const Kejadian &k, double t, uint64_t it, bool ok, double jarak, double qd,
@@ -408,6 +645,10 @@ private:
               << p.Rot().W() << "," << p.Rot().X() << "," << p.Rot().Y() << "," << p.Rot().Z()
               << "," << (o.sendi != kNullEntity ? 1 : 0);
     }
+    for (auto &sb : sabuk_) {
+      if (sb.garis.empty()) continue;
+      f_pose_ << "," << (sb.m_garis != kNullEntity ? gz::sim::worldPose(sb.m_garis, _ecm).Pos().X() : NAN);
+    }
     f_pose_ << "\n";
     if (++baris_ % 500 == 0) f_pose_.flush();
   }
@@ -429,6 +670,15 @@ private:
   std::map<std::string, Objek> objek_;
   std::ofstream f_kejadian_, f_pose_;
   uint64_t baris_{0};
+  // sel aktif (tampilan)
+  bool sel_aktif_{false}, inisialisasi_lampu_{false};
+  double redup_{0.35}, tol_sensor_{0.02};
+  int menara_{1};
+  std::vector<std::string> menara_nama_;
+  gz::math::Color warna_menara_[3], warna_hijau_, warna_merah_;
+  std::vector<SabukAktif> sabuk_;
+  std::map<std::string, Entity> visual_;
+  std::map<std::string, std::pair<double, bool>> keadaan_lampu_;
 };
 }  // namespace lengan_gripper
 
