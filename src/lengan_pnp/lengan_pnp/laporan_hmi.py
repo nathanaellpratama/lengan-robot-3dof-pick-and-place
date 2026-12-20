@@ -11,6 +11,8 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
+
 KONTROLER = ('fuzzy', 'pid_nominal', 'pid_tinggi')
 HASIL = Path('hasil/skala4/panel')
 
@@ -51,6 +53,110 @@ def tabel_kh11() -> list[str]:
                        f"{x['dtau_acuan_v3'][dv]:.4f} | {ya(x['lulus']) if x.get('dinilai') else '—'} |")
     out += ['', f'Lulus {n_l}/{n} (target jeda ≤ 0,5 s sim, lompatan ≤ 1 mm dan ≤ 0,01 rad, Δτ v3 ≤ acuan; H33, H37).']
     return out
+
+
+def grafik_kh11(berkas: Path) -> bool:
+    """Batang horizontal: jeda lanjut terbesar dari tiga kontroler per fase, kode lama vs amandemen 1 (sumbu log)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from lengan_eksperimen.grafik_evaluasi import GRID, TEKS, TEKS2
+    fase, seb, ses = [], [], []
+    for c in KONTROLER:
+        pa, pb = HASIL / f'a4_lanjut_{c}' / 'kh11.json', HASIL / f'a1_baseline_{c}' / 'kh11.json'
+        if not (pa.exists() and pb.exists()):
+            return False
+        a = {x['fase']: x for x in json.loads(pa.read_text()) if x.get('dinilai')}
+        b = {x['fase']: x for x in json.loads(pb.read_text()) if x.get('dinilai')}
+        for fs in a:
+            if fs not in fase:
+                fase.append(fs)
+                seb.append(0.0)
+                ses.append(0.0)
+            i = fase.index(fs)
+            seb[i] = max(seb[i], b[fs]['jeda_sim_s'])
+            ses[i] = max(ses[i], a[fs]['jeda_sim_s'])
+    fig, ax = plt.subplots(figsize=(7.2, 3.4), dpi=150)
+    y = np.arange(len(fase))
+    h = 0.36
+    ax.barh(y - h / 2 - 0.01, seb, h, color='#9a9a9a', label='sebelum (kode lama)')
+    ax.barh(y + h / 2 + 0.01, ses, h, color='#257de0', label='sesudah (amandemen 1)')
+    for i in range(len(fase)):
+        ax.text(seb[i] * 1.08, y[i] - h / 2, f'{seb[i]:.2f} s', va='center', fontsize=7, color=TEKS2)
+        ax.text(ses[i] * 1.08, y[i] + h / 2, f'{ses[i]:.2f} s', va='center', fontsize=7, color=TEKS,
+                bbox=dict(boxstyle='square,pad=0.1', fc='white', ec='none'))
+    ax.axvline(0.5, color=TEKS, lw=1, ls='--')
+    ax.text(0.52, len(fase) - 0.42, 'target 0,5 s', fontsize=7, color=TEKS)
+    ax.set_xscale('log')
+    ax.set_xlim(0.08, 40)
+    tk = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20]
+    ax.set_xticks(tk, [f'{v:g}' for v in tk])
+    ax.set_xticks([], minor=True)
+    ax.set_yticks(y, fase, fontsize=8, color=TEKS)
+    ax.invert_yaxis()
+    ax.set_xlabel('jeda Start → gerak nyata (s waktu simulasi, terbesar dari 3 kontroler)', fontsize=8, color=TEKS)
+    ax.set_title('K-H11: jeda lanjut setelah E-Stop lengan → Reset → Start', fontsize=9, color=TEKS, loc='left')
+    ax.grid(axis='x', color=GRID, lw=0.8, which='both')
+    ax.set_axisbelow(True)
+    for sp in ('top', 'right'):
+        ax.spines[sp].set_visible(False)
+    ax.tick_params(colors=TEKS2, labelsize=7)
+    ax.legend(fontsize=7, frameon=False, loc='lower right')
+    fig.tight_layout()
+    berkas.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(berkas)
+    plt.close(fig)
+    return True
+
+
+def grafik_kh10(berkas: Path) -> bool:
+    """Jarak ujung ke HOME setelah Stop di Jalur A (gripper kosong), skenario stop.json fuzzy: kode lama vs akhir."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from lengan_eksperimen.grafik_evaluasi import GRID, TEKS, TEKS2
+    from lengan_eksperimen import skenario as S
+    from lengan_kinematika import kinematika as K
+    from lengan_pnp import analisis_hmi as AH
+    seri = []
+    for lb, nama, warna in (('stop_fuzzy', 'sebelum: selesaikan Jalur A sampai stasiun, lalu HOME', '#9a9a9a'),
+                            ('a4_stop_fuzzy', 'sesudah: batal misi, langsung HOME', '#257de0')):
+        if not (HASIL / lb / 'analisis_hmi.json').exists():
+            return False
+        r = AH.Run(HASIL / lb)
+        st = r.perintah('lengan_stop')
+        if not st:
+            return False
+        tc = st[0]['t']
+        h = json.loads((HASIL / lb / 'analisis_hmi.json').read_text())
+        tt = next(x['t_tiba'] for x in h['K-H3'] if abs(x['t_cmd'] - tc) < 0.05)
+        w = (r.t >= tc - 1.0) & (r.t <= tt + 1.0)
+        idx = np.where(w)[0][::20]
+        ph = K.fk(S.HOME)
+        d = np.array([np.linalg.norm(K.fk(r.q[i]) - ph) for i in idx])
+        seri.append((r.t[idx] - tc, d, nama, warna, tt - tc))
+    fig, ax = plt.subplots(figsize=(7.2, 3.2), dpi=150)
+    for x, d, nama, warna, ttiba in seri:
+        ax.plot(x, d, color=warna, lw=2, label=nama)
+        ax.plot([ttiba], [0], marker='o', ms=8, color=warna, mec='white', mew=2, zorder=5)
+        ax.annotate(f'HOME {ttiba:.1f} s', (ttiba, 0), xytext=(0, 9), textcoords='offset points', ha='center',
+                    fontsize=7, color=TEKS)
+    ax.axvline(0, color=TEKS, lw=1, ls='--')
+    ax.text(0.15, ax.get_ylim()[1] * 0.92, 'Stop', fontsize=7, color=TEKS)
+    ax.set_xlabel('waktu sejak Stop lengan (s)', fontsize=8, color=TEKS)
+    ax.set_ylabel('jarak ujung ke HOME (m)', fontsize=8, color=TEKS)
+    ax.set_title('K-H10: Stop saat gripper kosong di Jalur A (skenario stop, PID-fuzzy)', fontsize=9, color=TEKS,
+                 loc='left')
+    ax.grid(color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    for sp in ('top', 'right'):
+        ax.spines[sp].set_visible(False)
+    ax.tick_params(colors=TEKS2, labelsize=7)
+    ax.legend(fontsize=7, frameon=False, loc='upper right')
+    fig.tight_layout()
+    fig.savefig(berkas)
+    plt.close(fig)
+    return True
 
 
 def tabel_kh10(h_semua: dict) -> list[str]:
@@ -129,6 +235,7 @@ def main(argv=None):
     ap.add_argument('--keluar', default='docs/hmi_hasil')
     ap.add_argument('--awalan', default='')
     ap.add_argument('--nama', default='tabel_hmi.md')
+    ap.add_argument('--gambar', default='docs/gambar/hmi')
     a = ap.parse_args(argv)
     aw = a.awalan
     global HASIL
@@ -156,7 +263,11 @@ def main(argv=None):
 
     if aw:
         t += ['## K-H11 Jeda lanjut setelah E-Stop → Reset → Start (amandemen 1)', ''] + tabel_kh11() + ['']
+        if grafik_kh11(Path(a.gambar) / 'kh11_jeda.png'):
+            t += [f'Gambar: `{Path(a.gambar) / "kh11_jeda.png"}`.', '']
         t += ['## K-H10 Stop hibrida (amandemen 1)', ''] + tabel_kh10(H) + ['']
+        if grafik_kh10(Path(a.gambar) / 'kh10_stop_kosong.png'):
+            t += [f'Gambar: `{Path(a.gambar) / "kh10_stop_kosong.png"}`.', '']
     t += ['## K-H2 E-Stop lengan (rancangan beku: henti 1 ms)', ''] + tabel_kh2(H, '', aw) + ['']
     if not aw:
         t += ['## K-H2 varian H20 (perlambatan sepanjang jalur T_REM = 0,35 s, ditolak)', ''] + tabel_kh2(H, 'v2_') + ['']
