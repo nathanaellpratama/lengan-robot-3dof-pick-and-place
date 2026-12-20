@@ -1,8 +1,9 @@
 """Tabel hasil mode panel (K-H1..K-H9) dari analisis_hmi.json setiap run → docs/hmi_hasil/.
 
-Pakai: python3 -m lengan_pnp.laporan_hmi [--hasil hasil/skala4/panel] [--keluar docs/hmi_hasil]
-Tanpa ROS. Run yang dibaca: f1, stop_fuzzy, beku_fuzzy, rem_<kontroler> (rancangan beku), v2_rem_<kontroler>
-(varian H20 ditolak), kh9_fuzzy_n30, acak_<benih>.
+Pakai: python3 -m lengan_pnp.laporan_hmi [--hasil hasil/skala4/panel] [--keluar docs/hmi_hasil] [--awalan a4_]
+Tanpa ROS. Run yang dibaca: <awalan>stop_fuzzy, beku_fuzzy, rem_<kontroler> (rancangan beku), kh9_fuzzy_n30,
+acak_<benih>; tanpa awalan juga f1 dan v2_rem_<kontroler> (varian H20 ditolak). Dengan awalan a4_ (amandemen 1):
+K-H11 dari kh11.json (a1_baseline_<kontroler> vs a4_lanjut_<kontroler>), K-H10 dari a4_stop2_<kontroler>.
 """
 from __future__ import annotations
 
@@ -27,7 +28,63 @@ def f(x, n=3):
     return '—' if x is None else f'{x:.{n}f}'
 
 
-def tabel_kh2(h_semua: dict, awalan: str) -> list[str]:
+def tabel_kh11() -> list[str]:
+    out = ['| kontroler | kasus | jeda baseline (s sim) | jeda amandemen (s sim) | jeda dinding (s) | RTF | lompat ujung '
+           '(mm) / sendi (mrad) | Δτ v3 maks / acuan (N·m per 1 ms) | lulus |', '|---|---|---|---|---|---|---|---|---|']
+    n = n_l = 0
+    for c in KONTROLER:
+        pb, pa = HASIL / f'a1_baseline_{c}' / 'kh11.json', HASIL / f'a4_lanjut_{c}' / 'kh11.json'
+        if not pa.exists():
+            continue
+        a = json.loads(pa.read_text())
+        b = json.loads(pb.read_text()) if pb.exists() else []
+        for x in a:
+            y = next((z for z in b if z['fase'] == x['fase'] and z['jenis'] == x['jenis']), None)
+            if x.get('dinilai'):
+                n += 1
+                n_l += bool(x['lulus'])
+            dv = max(range(3), key=lambda j: x['dtau_v3'][j] / max(x['dtau_acuan_v3'][j], 1e-12))
+            nama = x['fase'] + ('' if x.get('dinilai') else ' (informasi)')
+            out.append(f"| {c} | {nama} | {f(y['jeda_sim_s'] if y else None)} | {f(x['jeda_sim_s'])} | "
+                       f"{f(x['jeda_dinding_s'])} | {f(x['rtf'], 2)} | {x['lompat_ujung_mm']:.3f} / "
+                       f"{1e3 * x['lompat_sendi_rad']:.3f} | j{dv + 1} {x['dtau_v3'][dv]:.4f} / "
+                       f"{x['dtau_acuan_v3'][dv]:.4f} | {ya(x['lulus']) if x.get('dinilai') else '—'} |")
+    out += ['', f'Lulus {n_l}/{n} (target jeda ≤ 0,5 s sim, lompatan ≤ 1 mm dan ≤ 0,01 rad, Δτ v3 ≤ acuan; H33, H37).']
+    return out
+
+
+def tabel_kh10(h_semua: dict) -> list[str]:
+    out = ['| kontroler | dari | fase | k | berbalik (s) | tiba HOME (s) | celah link / gripper (mm) | gripper–kubus '
+           '(mm, info) | terpasang | kubus geser (mm) / yaw (°) | misi diulang | lulus |',
+           '|---|---|---|---|---|---|---|---|---|---|---|---|']
+    n = n_l = 0
+    for c in KONTROLER:
+        h = h_semua.get(f'a4_stop2_{c}')
+        if h is None:
+            continue
+        for x in h.get('K-H10', []):
+            n += 1
+            n_l += bool(x['lulus'])
+            if x['kosong']:
+                u = x['ulang']
+                ul = f"k={u['k']} {u['kubus']} {ya(u['berhasil'])}" if u else '—'
+                jg = x.get('jarak_gripper_kubus_min_m')
+                out.append(f"| {c} | {x['dari']} | {x['fase']} | {x['k']} | {f(x.get('t_balik_s'), 2)} | "
+                           f"{f(x['tiba_setelah_s'], 2)} | {1e3 * x['celah_link_min_m']:.1f} / "
+                           f"{1e3 * x['celah_gripper_min_m']:.1f} | {f(None if jg is None else 1e3 * jg, 1)} | "
+                           f"{x['terpasang_selama']} | {f(x['geser_kubus_mm'], 3)} / {f(x['yaw_kubus_deg'], 3)} | {ul} | "
+                           f"{ya(x['lulus'])} |")
+            else:
+                tr = x.get('transfer') or {}
+                out.append(f"| {c} | {x['dari']} | menjepit | {tr.get('k', '—')} | — | {f(x['tiba_setelah_s'], 2)} | "
+                           f"— | — | {x['terpasang_tiba']} | — | misi selesai {ya(tr.get('berhasil'))} | "
+                           f"{ya(x['lulus'])} |")
+    out += ['', f'Lulus {n_l}/{n}. Kosong: HOME dalam TOL_HOME, celah ≥ 8 mm, 0 terpasang, kubus ≤ 1 mm / ≤ 0,1°, '
+            'Start berikutnya mengulang transfer k yang sama dan lulus K1–K5. Menjepit: misi diselesaikan lalu HOME.']
+    return out
+
+
+def tabel_kh2(h_semua: dict, awalan: str, aw: str = '') -> list[str]:
     out = ['| kontroler | fase | t_cmd (s) | \\|qd\\| maks [t+0,5, reset] (rad/s) | geser ujung 10 s (mm) | jarak rem (mm) '
            '| kubus tetap terpasang | celah link / gripper (m) | objek–sabuk (m) | lulus |',
            '|---|---|---|---|---|---|---|---|---|---|']
@@ -37,7 +94,7 @@ def tabel_kh2(h_semua: dict, awalan: str) -> list[str]:
         if h is None:
             continue
         # fase dari skenario (analisis tidak mengenali segmen rem varian H20)
-        st = json.loads((HASIL / f'{awalan}rem_{c}' / 'status.json').read_text())
+        st = json.loads((HASIL / f'{aw}{awalan}rem_{c}' / 'status.json').read_text())
         fase = [e.get('fase') for e in st.get('skenario_terjadi', []) if e['perintah'] == 'lengan_estop']
         for i, x in enumerate(h['K-H2']):
             if not x['segmen'] and i < len(fase):
@@ -70,15 +127,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--hasil', default='hasil/skala4/panel')
     ap.add_argument('--keluar', default='docs/hmi_hasil')
+    ap.add_argument('--awalan', default='')
+    ap.add_argument('--nama', default='tabel_hmi.md')
     a = ap.parse_args(argv)
+    aw = a.awalan
     global HASIL
     hasil, keluar = Path(a.hasil), Path(a.keluar)
     HASIL = hasil
     keluar.mkdir(parents=True, exist_ok=True)
-    label = ['f1', 'stop_fuzzy', 'beku_fuzzy', 'kh9_fuzzy_n30'] + [f'rem_{c}' for c in KONTROLER] + \
-        [f'v2_rem_{c}' for c in KONTROLER] + [f'acak_{b}' for b in range(3030, 3050)]
+    if aw:
+        label = [f'{aw}{x}' for x in ['stop_fuzzy', 'beku_fuzzy', 'foto', 'kh9_fuzzy_n30'] + [f'rem_{c}' for c in KONTROLER]
+                 + [f'stop2_{c}' for c in KONTROLER] + [f'acak_{b}' for b in range(3030, 3060)]]
+    else:
+        label = ['f1', 'stop_fuzzy', 'beku_fuzzy', 'kh9_fuzzy_n30'] + [f'rem_{c}' for c in KONTROLER] + \
+            [f'v2_rem_{c}' for c in KONTROLER] + [f'acak_{b}' for b in range(3030, 3050)]
     H = {lb: muat(hasil, lb) for lb in label}
-    H = {k: v for k, v in H.items() if v is not None}
+    H = {(k[len(aw):] if aw and k.startswith(aw) and not k.startswith(aw + 'stop2') else k): v
+         for k, v in H.items() if v is not None}
     t = ['# Hasil mode panel (dibuat otomatis oleh `laporan_hmi`)', '']
 
     t += ['## Referensi kontinu (semua run)', '',
@@ -89,8 +154,12 @@ def main(argv=None):
                  f"{len(r.get('celah_log', []))} | {ya(r['lulus'])} |")
     t.append('')
 
-    t += ['## K-H2 E-Stop lengan (rancangan beku: henti 1 ms)', ''] + tabel_kh2(H, '') + ['']
-    t += ['## K-H2 varian H20 (perlambatan sepanjang jalur T_REM = 0,35 s, ditolak)', ''] + tabel_kh2(H, 'v2_') + ['']
+    if aw:
+        t += ['## K-H11 Jeda lanjut setelah E-Stop → Reset → Start (amandemen 1)', ''] + tabel_kh11() + ['']
+        t += ['## K-H10 Stop hibrida (amandemen 1)', ''] + tabel_kh10(H) + ['']
+    t += ['## K-H2 E-Stop lengan (rancangan beku: henti 1 ms)', ''] + tabel_kh2(H, '', aw) + ['']
+    if not aw:
+        t += ['## K-H2 varian H20 (perlambatan sepanjang jalur T_REM = 0,35 s, ditolak)', ''] + tabel_kh2(H, 'v2_') + ['']
 
     h = H.get('stop_fuzzy')
     if h:
@@ -170,9 +239,10 @@ def main(argv=None):
         p = h.get('produksi') or {}
         t += ['```', json.dumps({k: p.get(k) for k in ('waktu_siklus_s', 'n_berhasil', 'n_transfer_selesai')},
                                 default=str), '```', '']
-    (keluar / 'tabel_hmi.md').write_text('\n'.join(t) + '\n')
-    (keluar / 'ringkasan_hmi.json').write_text(json.dumps(H, indent=1, default=str))
-    print(f'tabel di {keluar / "tabel_hmi.md"}')
+    (keluar / a.nama).write_text('\n'.join(t) + '\n')
+    (keluar / a.nama.replace('tabel_', 'ringkasan_').replace('.md', '.json')).write_text(
+        json.dumps(H, indent=1, default=str))
+    print(f'tabel di {keluar / a.nama}')
 
 
 if __name__ == '__main__':
