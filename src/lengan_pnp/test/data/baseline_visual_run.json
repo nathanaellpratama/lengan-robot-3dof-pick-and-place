@@ -1,0 +1,17 @@
+{
+ "run": {
+  "pid_nominal": {
+   "rtf": 0.9998668682727834,
+   "sha256_run1_csv_tanpa_waktu_dinding": "ec101cd630c3e42a0352d7a563a8f12068252c7fbfcaacb9ffa530eecc0409be"
+  },
+  "pid_tinggi": {
+   "rtf": 0.9999405717533644,
+   "sha256_run1_csv_tanpa_waktu_dinding": "e9d07b71ca8a42805a0199fd5d4283f03deee1314cef40130777b705ac644adc"
+  },
+  "fuzzy": {
+   "rtf": 0.999960800762798,
+   "sha256_run1_csv_tanpa_waktu_dinding": "7c45e7b45854ccd5bd027ed88bcabe4d89e381d660bf18abba3b4af1ff9dd1a6"
+  }
+ },
+ "sama_dengan_arsip_tahap7": true
+}

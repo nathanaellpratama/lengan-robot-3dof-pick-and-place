@@ -16,5 +16,8 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <!-- Gazebo (ros_gz_sim gz_sim.launch.py) menambahkan ${prefix}/.. ke GZ_SIM_RESOURCE_PATH, sehingga
+         mesh package://lengan_description/meshes/*.stl ditemukan (pass visual kedua, A5) -->
+    <gazebo_ros gazebo_model_path="${prefix}/.."/>
   </export>
 </package>

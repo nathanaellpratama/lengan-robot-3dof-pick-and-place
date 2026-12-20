@@ -26,6 +26,7 @@ from lengan_kinematika import trajektori as T
 from lengan_kinematika import validasi as V
 from lengan_pnp import gripper as GR
 from lengan_pnp import misi as MI
+from lengan_pnp import tampilan as TP
 from lengan_pnp import tata_letak as TL
 from lengan_pnp import uji_7a as U7
 
@@ -42,9 +43,11 @@ T_SABUK_AWAL = 0.5                      # s, konveyor masuk maju satu langkah di
 TINGGI_ATAS = S.TINGGI_ATAS             # via point di atas stasiun (sama dengan tahap 4-6)
 Z_ALAT = H_SABUK + MI.A / 2 + MI.TINGGI_CENGKERAM   # z tool0 di ambil/letak
 CELAH_RINTANGAN = _p(2e-3)              # celah minimum lengan/gripper/objek dibawa ke sabuk
+PANJANG_DALAM_PORTAL = _p(0.095)        # --terus (E4): perpanjangan sabuk ke dalam rumah portal (s = 4: 0.38 m)
 STASIUN = {'masuk_atas': 145.0, 'masuk_bawah': 215.0, 'keluar_atas': 35.0, 'keluar_bawah': 325.0}
 WARNA_SABUK = (0.18, 0.18, 0.20)
-KAMERA = '0.05,-0.80,0.62,0.0,0.02,0.0'   # kamera foto konveyor (skala 1, dikali s): dari -> ke
+KAMERA = 'depan_miring'                  # kamera GUI/foto konveyor (tata_letak.POSE_KAMERA; sebelum
+                                         # cabang visual: '0.05,-0.80,0.62,0.0,0.02,0.0')
 WARNA_RANGKA = (0.55, 0.57, 0.60)
 
 
@@ -57,6 +60,52 @@ class Sabuk:
     def kotak(self):
         """(pusat 3D, ukuran) kotak padat sabuk dari lantai sampai permukaan."""
         return (np.array([self.pusat[0], self.pusat[1], H_SABUK / 2]), np.array([PANJANG, LEBAR, H_SABUK]))
+
+    def kotak_terus(self):
+        """Kotak sabuk mode --terus (poles visual4 E4): kotak collision yang SAMA, diperpanjang
+        PANJANG_DALAM_PORTAL ke arah ujung luar sampai di dalam rumah portal. Satu benda collision, jadi
+        sambungan rata tanpa celah, permukaan dan gesekan sama; kubus dibawa perintah `gerak` yang sama."""
+        c, u = self.kotak()
+        arah = -1.0 if self.nama.startswith('masuk') else 1.0       # arah ujung luar
+        c, u = c.copy(), u.copy()
+        u[0] += PANJANG_DALAM_PORTAL
+        c[0] += arah * PANJANG_DALAM_PORTAL / 2
+        return c, u
+
+    def x_ujung_luar(self, terus: bool = False) -> float:
+        """x ujung luar kotak sabuk (mode lama, atau segmen --terus yang diperpanjang ke dalam portal)."""
+        c, u = self.kotak_terus() if terus else self.kotak()
+        return c[0] - u[0] / 2 if self.nama.startswith('masuk') else c[0] + u[0] / 2
+
+
+# sabuk bergerak (poles visual4 E3, hanya --terus): rusuk melintang di model visual terpisah (tanpa collision,
+# tanpa gravitasi) yang dibawa plugin G2 dengan laju perintah `gerak` objek di sabuk itu dan dikembalikan satu
+# periode setiap kali bergeser satu periode. Rusuk menutupi tepat panjang sabuk visual (di antara pusat kedua
+# rol), sehingga rusuk muncul dan hilang tepat di tepi rol (seperti melingkari rol), bukan di tengah sabuk.
+GARIS_PERIODE = 0.03                     # skala 1, periode sasaran (dibulatkan agar panjang = n periode)
+GARIS_TEBAL = 0.0047                     # skala 1, tebal rusuk searah sabuk (5/32 periode, seperti tekstur)
+WARNA_GARIS = (0.012, 0.012, 0.013)      # setara linear garis tekstur sabuk 0.11 (sRGB)
+
+
+def garis_sabuk(nama):
+    """dict(model, periode, x0, n, cy, z, lebar) model rusuk sabuk `nama` (mode --terus)."""
+    c, u = sabuk()[nama].kotak_terus()
+    r_rol = _p(0.006)
+    x0, x1 = c[0] - u[0] / 2 + r_rol, c[0] + u[0] / 2 - r_rol
+    n = max(2, round((x1 - x0) / _p(GARIS_PERIODE)))
+    lebar_sabuk = u[1] - 2 * _p(0.006) - _p(0.002)
+    z = H_SABUK - _p(0.0002) + _p(Z_GARIS_SABUK) / 2
+    return {'model': f'garis_{nama}', 'periode': (x1 - x0) / n, 'x0': x0, 'n': n, 'cy': c[1], 'z': z,
+            'lebar': 0.96 * lebar_sabuk}
+
+
+def sdf_garis(nama) -> str:
+    g = garis_sabuk(nama)
+    v = ''.join(TP.kotak(f'garis_{nama}_{k}', k * g['periode'], 0.0, 0.0, _p(GARIS_TEBAL), g['lebar'],
+                         _p(Z_GARIS_SABUK), WARNA_GARIS, kasar=0.8) for k in range(g['n']))
+    return (f'<model name="{g["model"]}"><pose>{g["x0"]!r} {g["cy"]!r} {g["z"]!r} 0 0 0</pose>'
+            f'<link name="l"><gravity>false</gravity><inertial><mass>1</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy>'
+            f'<izz>0.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>{v}</link></model>')
 
 
 def stasiun(nama) -> tuple:
@@ -185,23 +234,79 @@ def dunia(rk: RencanaKonveyor, massa: float) -> MI.Dunia:
     return d
 
 
-def visual_konveyor() -> str:
-    """Model statis: kotak sabuk (collision) + permukaan sabuk + penanda stasiun (visual)."""
+def visual_konveyor(terus: bool = False) -> str:
+    """Model statis: kotak sabuk (collision, TIDAK berubah) + tampilan (visual saja, cabang visual):
+    rangka aluminium, kaki, rel, rol, sabuk bergaris statis, portal di ujung luar, penanda stasiun."""
     v, col = [], []
     for nama, s in sabuk().items():
-        c, u = s.kotak()
-        col.append(f'<collision name="c_{nama}"><pose>{c[0]!r} {c[1]!r} {c[2]!r} 0 0 0</pose>'
-                   f'<geometry><box><size>{u[0]!r} {u[1]!r} {u[2]!r}</size></box></geometry></collision>')
-        v.append(TL._kotak_visual(f'rangka_{nama}', c[0], c[1], c[2] - _p(0.0005), u[0], u[1] + _p(0.004),
-                                  u[2] - _p(0.001), 0, WARNA_RANGKA))
-        v.append(TL._kotak_visual(f'sabuk_{nama}', c[0], c[1], H_SABUK - _p(0.0005), u[0], u[1] * 0.9,
-                                  _p(0.001), 0, WARNA_SABUK))
+        cc, uc = s.kotak_terus() if terus else s.kotak()        # collision (--terus: masuk ke dalam portal)
+        col.append(f'<collision name="c_{nama}"><pose>{cc[0]!r} {cc[1]!r} {cc[2]!r} 0 0 0</pose>'
+                   f'<geometry><box><size>{uc[0]!r} {uc[1]!r} {uc[2]!r}</size></box></geometry></collision>')
+        c, u = s.kotak()                                         # rangka visual tetap di dalam sel
+        v += TP.visual_sabuk(nama, c[0], c[1], u[0], u[1], u[2], bergaris=not terus)
+        masuk = nama.startswith('masuk')          # masuk: ujung luar di kiri (-x); keluar: di kanan
+        arah = -1 if masuk else 1
+        v += TP.visual_portal(nama, s.x_ujung_luar(), arah, c[1], u[1], u[2], SK.nilai('sisi_kubus'))
+        if terus:                                 # E4: permukaan sabuk di dalam portal + rumah pengumpan
+            v += TP.visual_sabuk_dalam(nama, s.x_ujung_luar(), s.x_ujung_luar(True), c[1], u[1], u[2])
+            v += TP.visual_pengumpan(nama, s.x_ujung_luar(), arah, c[1], u[1], u[2], SK.nilai('sisi_kubus'))
         sx, sy = s.stasiun
-        warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
-        v.append(TL._kotak_visual(f'stasiun_{nama}', sx, sy, H_SABUK + _p(0.0002), TL.ZONA_SISI, LEBAR * 0.92,
-                                  _p(0.0004), 0, warna))
-    return (f'<model name="konveyor"><static>true</static><link name="link">'
-            + ''.join(col) + ''.join(v) + '</link></model>')
+        if masuk:                                 # malam D4: sensor fotolistrik di stasiun ambil (visual)
+            v += TP.visual_sensor(nama, sx, c[1], u[1], u[2])
+        v += visual_pad(nama)
+    out = (f'<model name="konveyor"><static>true</static><link name="link">'
+           + ''.join(col) + ''.join(v) + '</link></model>')
+    if terus:
+        out += ''.join(sdf_garis(nama) for nama in STASIUN)
+    return out
+
+
+# ------------------------------------------------------------------ pad stasiun (poles visual4 E1)
+# Pad = bingkai tipis di sekeliling kardus visual dengan margin merata, berpusat di posisi diam kubus terukur
+# dan diputar ke yaw diam kubus. Hasil ukur mode --terus (s = 4, 15 transfer per stasiun, run ketahanan
+# produksi-selesai PID nominal; docs/laporan_visual4.md): offset |dx|, |dy| <= 0.03 mm (jauh di bawah 1 mm),
+# yaw diam = azimut stasiun mod 90 deg = -35 / +35 deg terhadap sumbu sabuk. Karena offset << 1 mm, OFFSET_PAD
+# nol (pusat pad = stasiun). Stasiun ambil diberi meja putar (cakram gelap) di bawah pad.
+OFFSET_PAD = {n: (0.0, 0.0) for n in STASIUN}        # skala 1, dari pengukuran (lihat di atas)
+PAD_MARGIN = 0.004                                   # skala 1, celah kardus visual ke tepi dalam bingkai
+PAD_LEBAR = 0.003                                    # skala 1, lebar bingkai
+WARNA_MEJA_PUTAR = (0.22, 0.23, 0.25)
+Z_GARIS_SABUK = 0.0004                               # skala 1, tinggi rusuk sabuk bergerak (E3) di atas sabuk
+Z_MEJA_PUTAR = 0.0006                                # skala 1, atas cakram meja putar
+Z_PAD = 0.0008                                       # skala 1, atas bingkai pad
+
+
+def yaw_pad(nama) -> float:
+    """Yaw diam kubus di stasiun = azimut mod 90 deg, dalam [-45, 45] deg."""
+    sx, sy = stasiun(nama)
+    return math.remainder(math.atan2(sy, sx), math.pi / 2)
+
+
+def nama_pad(nama, k) -> str:
+    return f'pad_{nama}_{k}'
+
+
+def visual_pad(nama) -> list[str]:
+    sx, sy = stasiun(nama)
+    ox, oy = OFFSET_PAD[nama]
+    cx, cy = sx + _p(ox), sy + _p(oy)
+    yaw = yaw_pad(nama)
+    warna = TL.WARNA_AMBIL if nama.startswith('masuk') else TL.WARNA_LETAK
+    w_k = TP.ukuran_kardus_visual(SK.nilai('sisi_kubus') / SK.S)[0]
+    h_dalam = w_k / 2 + PAD_MARGIN                   # setengah sisi dalam bingkai (skala 1)
+    v = []
+    for k in range(4):
+        # sisi k: normal ke arah (cos, sin) dari yaw + k*90 deg; panjang = sisi luar bingkai
+        a = yaw + k * math.pi / 2
+        d = h_dalam + PAD_LEBAR / 2
+        px, py = cx + _p(d) * math.cos(a), cy + _p(d) * math.sin(a)
+        v.append(TP.kotak(nama_pad(nama, k), px, py, H_SABUK + _p(Z_PAD) / 2, _p(PAD_LEBAR),
+                          _p(2 * (h_dalam + PAD_LEBAR)), _p(Z_PAD), warna, yaw=a, kasar=0.5))
+    if nama.startswith('masuk'):
+        r = w_k / math.sqrt(2) + PAD_MARGIN
+        v.append(TP.silinder(f'meja_putar_{nama}', cx, cy, H_SABUK + _p(Z_MEJA_PUTAR) / 2, _p(r), _p(Z_MEJA_PUTAR),
+                             WARNA_MEJA_PUTAR, kasar=0.6, logam=0.3))
+    return v
 
 
 # ------------------------------------------------------------------ K1 dengan rintangan sabuk
@@ -353,6 +458,7 @@ def main(argv=None):
     import argparse
     import json
     import os
+    import time
     from lengan_eksperimen import jalankan as J
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--cek', action='store_true', help='keterjangkauan + K1 rintangan (tanpa Gazebo)')
@@ -361,11 +467,26 @@ def main(argv=None):
     ap.add_argument('--foto', action='store_true', help='satu run dengan kamera virtual (tidak dipakai metrik)')
     ap.add_argument('--gui', action='store_true',
                     help='satu run dengan jendela Gazebo untuk ditonton (folder gui/, tidak dipakai metrik)')
+    ap.add_argument('--kamera', default=KAMERA,
+                    help='pose kamera awal --gui (nama tata_letak.POSE_KAMERA atau 6 angka skala 1)')
     ap.add_argument('--n', type=int, default=10)
+    # mode produksi kontinu (FASE 2, docs/produksi_rancangan.md); tanpa --terus tidak ada yang berubah
+    ap.add_argument('--terus', action='store_true', help='mode produksi kontinu (lihat produksi_jalan)')
+    ap.add_argument('--durasi', type=float, default=0.0, help='--terus: berhenti bersih setelah t detik simulasi')
+    ap.add_argument('--kecepatan', choices=['valid', 'demo'], default='valid', help='--terus: kecepatan')
+    ap.add_argument('--uji-gagal', choices=['', 'awal', 'geser'], default='', help='--terus: uji kegagalan')
+    ap.add_argument('--label', default='', help='--terus: nama folder hasil/produksi/<label>')
     ap.add_argument('--kontroler', nargs='*', default=['pid_nominal', 'pid_tinggi', 'fuzzy'])
     ap.add_argument('--massa', nargs='*', type=float, default=[SK.massa(0.1), SK.massa(0.2)])
     ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 89)))   # <= 101
     a = ap.parse_args(argv)
+    if a.terus:
+        from lengan_pnp import produksi_jalan as PJ
+        if a.massa == ap.get_default('massa'):
+            a.massa = [SK.massa(0.2)]               # ketahanan: 12.8 kg pada s = 4
+        if a.kontroler == ap.get_default('kontroler'):
+            a.kontroler = ['fuzzy']
+        return PJ.jalankan(a)
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     akar = SK.akar_hasil() / 'tahap7' / '7D'
     akar.mkdir(parents=True, exist_ok=True)
@@ -390,14 +511,18 @@ def main(argv=None):
             print(k, np.round(v['q'], 4), f"phi {v['kemiringan_gripper_deg']:+.3f} deg", v['validasi'])
     if a.gui:
         a.foto = False
+        t0 = time.time()
+        print(f'Menyiapkan rencana {a.n} siklus dan memvalidasi lintasan setiap 1 ms '
+              f'(sekitar {30 * a.n} s, tanpa keluaran). Jendela Gazebo terbuka setelah ini ...', flush=True)
         rk = buat_rencana(a.n, max(a.massa) + GR.massa_total())
+        print(f'Rencana siap ({time.time() - t0:.0f} s), membuka Gazebo (ROS_DOMAIN_ID={a.domain}) ...', flush=True)
         f = akar / 'gui' / f'massa_{a.massa[-1]:g}'
         for x in f.glob('run1*'):
             x.unlink()
         d = dunia(rk, a.massa[-1])
         d.pose_setiap = 5
         print(f'== GUI {a.kontroler[0]} {a.massa[-1]:g} kg: {rk.n} siklus, {rk.rencana.traj.durasi:.1f} s', flush=True)
-        MI.jalankan(rk.rencana, d, a.kontroler[0], f, 1, kamera=KAMERA, gui=True)
+        MI.jalankan(rk.rencana, d, a.kontroler[0], f, 1, kamera=a.kamera, gui=True)
         return 0
     if a.jalankan or a.hanya_hitung or a.foto:
         rk = None

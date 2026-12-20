@@ -10,9 +10,12 @@ Argumen:
     massa_objek:=<kg>        massa kubus (> 0; bawaan 0.1 kg x s^3)
     meja:=true|false         meja kerja + zona (visual saja)
     tambahan:=<berkas>       potongan SDF (objek + plugin G2 terjadwal), dipakai lengan_pnp.misi
-    kamera:=x,y,z,x,y,z      pose kamera GUI/foto (dari -> ke, ukuran skala 1 dikali s)
+    kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: depan_miring (bawaan, seluruh sel), atas, samping,
+                             meja, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
-    gui, rviz, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
+    rviz:=true               RViz2 (rviz/pnp.rviz, ukuran tampilan dikali s) + penanda meja/kubus + jejak + sel
+                             ujung (node jejak_ujung; hapus: ros2 service call /jejak_ujung/reset std_srvs/srv/Empty)
+    gui, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
     Skala: LENGAN_SKALA (sama dengan Python), diteruskan ke Xacro dan pemilihan berkas kontroler.
 
 Alur start sama dengan lengan_gazebo/gazebo.launch.py + lengan_kontroler/kontrol.launch.py
@@ -27,7 +30,6 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
                             RegisterEventHandler)
-from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
@@ -35,6 +37,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 from lengan_kinematika import skala as SK
+from lengan_pnp import tampilan as TP
 from lengan_pnp import tata_letak as TL
 
 KONTROLER = 'kontroler_sendi'
@@ -88,16 +91,25 @@ def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
-    if kamera:                       # 'x,y,z,x,y,z' (skala 1, dikali s): dari -> ke
-        v = [float(x) for x in kamera.split(',')]
-        pose = TL.pose_kamera(tuple(v[:3]), tuple(v[3:]))
-    else:
-        pose = TL.pose_kamera()
+    pose = TL.pose_kamera(*TL.kamera_dari_teks(kamera))     # nama atau 'x,y,z,x,y,z' (skala 1)
     ekstra = (sensor_kamera(foto, pose) if foto else '') + (open(tambahan).read() if tambahan else '')
     teks = TL.sdf_world(dasar, gui, pose, ekstra)
     f = os.path.join(tempfile.mkdtemp(prefix='lengan_pnp_'), 'lengan_pnp.sdf')
     open(f, 'w').write(teks)
     return f
+
+
+def buat_rviz(context):
+    if LaunchConfiguration('rviz').perform(context) != 'true':
+        return []
+    berkas = os.path.join(get_package_share_directory('lengan_pnp'), 'rviz', 'pnp.rviz')
+    return [Node(package='rviz2', executable='rviz2', arguments=['-d', TP.rviz_berskala(berkas)], output='log',
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='jejak_ujung', output='screen',
+                 parameters=[{'use_sim_time': True}]),
+            Node(package='lengan_pnp', executable='sel_rviz', output='screen', parameters=[{'sel': 'lantai'}])]
 
 
 def buat_gazebo(context):
@@ -117,7 +129,6 @@ def generate_launch_description():
     xacro_file = os.path.join(share, 'urdf', 'lengan_pnp.urdf.xacro')
     controllers = os.path.join(get_package_share_directory('lengan_kontroler'), 'config',
                                SK.berkas_kontroler())
-    rviz_file = os.path.join(share, 'rviz', 'pnp.rviz')
     gui = LaunchConfiguration('gui')
 
     robot_description = ParameterValue(Command([
@@ -140,11 +151,6 @@ def generate_launch_description():
                  arguments=['-topic', 'robot_description', '-name', 'lengan'])
     clock = Node(package='ros_gz_bridge', executable='parameter_bridge',
                  arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'])
-    rviz = Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_file], output='log',
-                parameters=[{'use_sim_time': True}], condition=IfCondition(LaunchConfiguration('rviz')))
-    penanda = Node(package='lengan_pnp', executable='penanda_rviz', output='screen',
-                   parameters=[{'use_sim_time': True}],
-                   condition=IfCondition(LaunchConfiguration('rviz')))
 
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
@@ -159,11 +165,12 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('foto', default_value='', description='folder PNG kamera virtual'),
-        DeclareLaunchArgument('kamera', default_value='',
-                              description="pose kamera 'x,y,z,x,y,z' (dari, ke; skala 1, dikali s)"),
+        DeclareLaunchArgument('kamera', default_value='depan_miring',
+                              description="pose kamera: depan_miring|atas|samping|meja atau 'x,y,z,x,y,z' "
+                                          "(dari, ke; skala 1, dikali s)"),
         DeclareLaunchArgument('tambahan', default_value='',
                               description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
-        rviz, penanda, gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
+        OpaqueFunction(function=buat_rviz), gazebo, rsp, spawn, clock, OpaqueFunction(function=buat_dunia),
         RegisterEventHandler(OnProcessExit(target_action=spawn,
                                            on_exit=[OpaqueFunction(function=buat_spawner)])),
     ])

@@ -11,17 +11,40 @@
     <!-- ukuran x fp (skala panjang), massa x fm (skala massa), dari skala.xacro -->
     <xacro:property name="y_jari" value="${fp*(jr['jarak_dalam']/2 + jr['tebal']/2)}"/>
     <xacro:property name="z_jari" value="${fp*(-tp['tebal'] - jr['panjang']/2)}"/>
+    <!-- tampilan:=industri (pass visual kedua, A4): jari/telapak VISUAL mengapit kardus visual yang lebih
+         lebar (cfg['visual']['jarak_dalam_jari']); collision dan inersia tetap memakai ukuran fisik -->
+    <xacro:property name="jd_vis" value="${cfg['visual']['jarak_dalam_jari']}"/>
+    <xacro:property name="y_jari_vis" value="${fp*(jd_vis/2 + jr['tebal']/2)}"/>
+    <xacro:property name="sy_telapak_vis" value="${fp*(jd_vis + 2*jr['tebal'])}"/>
 
     <material name="abu_tua"><color rgba="0.15 0.15 0.15 1"/></material>
+    <!-- tampilan:=industri (cabang visual). Warna URDF = warna sasaran Gazebo / 1.25, karena
+         konversi URDF -> SDF mengalikan warna 1.25 (lihat lengan_description/urdf/visual_industri.xacro) -->
+    <material name="gr_logam"><color rgba="${0.74/1.25} ${0.75/1.25} ${0.77/1.25} 1"/></material>
+    <material name="gr_gelap"><color rgba="${0.17/1.25} ${0.18/1.25} ${0.20/1.25} 1"/></material>
+    <material name="gr_karet"><color rgba="${0.04/1.25} ${0.04/1.25} ${0.045/1.25} 1"/></material>
+    <material name="gr_selang"><color rgba="${0.12/1.25} ${0.34/1.25} ${0.72/1.25} 1"/></material>
+    <material name="gr_kuningan"><color rgba="${0.80/1.25} ${0.66/1.25} ${0.30/1.25} 1"/></material>
 
     <!-- kotak padat: visual + collision + inersia kotak -->
-    <xacro:macro name="kotak" params="nama x y z sx sy sz m">
+    <!-- visual: tampilan:=sederhana -> visual lama (abu_tua); industri -> visual bernama, warna mat.
+         Collision dan inersia tidak bergantung pada tampilan. -->
+    <xacro:macro name="kotak" params="nama x y z sx sy sz m mat:=abu_tua vy:=sama vsy:=sama">
       <link name="${nama}">
+        <xacro:unless value="${industri}">
         <visual>
           <origin xyz="${x} ${y} ${z}"/>
           <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
           <material name="abu_tua"/>
         </visual>
+        </xacro:unless>
+        <xacro:if value="${industri}">
+        <visual name="${nama}_badan">
+          <origin xyz="${x} ${y if vy == 'sama' else vy} ${z}"/>
+          <geometry><box size="${sx} ${sy if vsy == 'sama' else vsy} ${sz}"/></geometry>
+          <material name="${mat}"/>
+        </visual>
+        </xacro:if>
         <collision>
           <origin xyz="${x} ${y} ${z}"/>
           <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
@@ -40,7 +63,52 @@
     </xacro:macro>
 
     <!-- frame gripper G: tool0 diputar sudut_pasang di sumbu y -->
-    <link name="gripper"/>
+    <xacro:macro name="v_sisi" params="s">
+      <visual name="gripper_penggerak_${'kiri' if s > 0 else 'kanan'}">
+        <origin xyz="0 ${s*(sy_telapak_vis/2 + fp*0.0035)} ${-fp*0.006}"/>
+        <geometry><box size="${fp*0.020} ${fp*0.007} ${fp*0.012}"/></geometry>
+        <material name="gr_gelap"/>
+      </visual>
+      <visual name="gripper_bantalan_${'kiri' if s > 0 else 'kanan'}">
+        <origin xyz="0 ${s*fp*(jd_vis/2 - 0.0004)} ${fp*(-tp['tebal'] - jr['panjang']/2 - 0.001)}"/>
+        <geometry><box size="${fp*0.013} ${fp*0.0008} ${fp*0.016}"/></geometry>
+        <material name="gr_karet"/>
+      </visual>
+    </xacro:macro>
+    <!-- link tanpa massa yang sudah ada; industri: visual saja (blok dudukan ke flens, blok penggerak
+         jari, bantalan karet di muka dalam jari, 1.2 mm x s dari kubus sehingga tidak menyentuh) -->
+    <link name="gripper">
+      <xacro:if value="${industri}">
+        <visual name="gripper_dudukan">
+          <origin xyz="0 0 ${fp*0.005}"/>
+          <geometry><box size="${fp*0.026} ${fp*0.036} ${fp*0.010}"/></geometry>
+          <material name="gr_gelap"/>
+        </visual>
+        <xacro:v_sisi s="1"/>
+        <xacro:v_sisi s="-1"/>
+      <!-- Detail gripper (malam D3, visual saja): rel geser di kedua sisi telapak, kereta jari di rel,
+           baut dudukan dan baut jari, dua selang udara biru dengan fitting kuningan.
+           Selang sejajar sumbu lengan depan (-x link3 di frame G = (-0.446, 0, 0.895), pitch -0.462) -->
+      <visual name="gripper_rel_0"><origin xyz="${1*fp*0.0162} 0 ${-fp*0.0035}"/><geometry><box size="${fp*0.0024} ${0.96*sy_telapak_vis} ${fp*0.003}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_rel_1"><origin xyz="${-1*fp*0.0162} 0 ${-fp*0.0035}"/><geometry><box size="${fp*0.0024} ${0.96*sy_telapak_vis} ${fp*0.003}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_kereta_0"><origin xyz="0 ${1*y_jari_vis} ${-fp*0.0060}"/><geometry><box size="${fp*0.0365} ${fp*0.0085} ${fp*0.0042}"/></geometry><material name="gr_gelap"/></visual>
+      <visual name="gripper_kereta_1"><origin xyz="0 ${-1*y_jari_vis} ${-fp*0.0060}"/><geometry><box size="${fp*0.0365} ${fp*0.0085} ${fp*0.0042}"/></geometry><material name="gr_gelap"/></visual>
+      <visual name="gripper_baut_dudukan_0"><origin xyz="${1*fp*0.0095} ${1*fp*0.0135} ${fp*0.010}" rpy="0 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0026} ${fp*0.0026} ${fp*0.0026}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_dudukan_1"><origin xyz="${1*fp*0.0095} ${-1*fp*0.0135} ${fp*0.010}" rpy="0 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0026} ${fp*0.0026} ${fp*0.0026}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_dudukan_2"><origin xyz="${-1*fp*0.0095} ${1*fp*0.0135} ${fp*0.010}" rpy="0 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0026} ${fp*0.0026} ${fp*0.0026}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_dudukan_3"><origin xyz="${-1*fp*0.0095} ${-1*fp*0.0135} ${fp*0.010}" rpy="0 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0026} ${fp*0.0026} ${fp*0.0026}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_jari_00"><origin xyz="${fp*0.004} ${1*(y_jari_vis + fp*0.0025)} ${fp*-0.016}" rpy="-1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_jari_01"><origin xyz="${fp*-0.004} ${1*(y_jari_vis + fp*0.0025)} ${fp*-0.016}" rpy="-1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_jari_02"><origin xyz="${fp*0.0} ${1*(y_jari_vis + fp*0.0025)} ${fp*-0.023}" rpy="-1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_fitting_0"><origin xyz="${fp*0.004} ${1*(sy_telapak_vis/2 + fp*0.0035)} ${0}" rpy="0 -0.462 0"/><geometry><mesh filename="package://lengan_description/meshes/k_tutup_konektor.stl" scale="${fp*0.0021} ${fp*0.0021} ${fp*0.0035}"/></geometry><material name="gr_kuningan"/></visual>
+      <visual name="gripper_selang_udara_0"><origin xyz="${-fp*0.0034} ${1*(sy_telapak_vis/2 + fp*0.0035)} ${fp*0.0157}" rpy="0 -0.462 0"/><geometry><cylinder radius="${fp*0.0013}" length="${fp*0.035}"/></geometry><material name="gr_selang"/></visual>
+      <visual name="gripper_baut_jari_10"><origin xyz="${fp*0.004} ${-1*(y_jari_vis + fp*0.0025)} ${fp*-0.016}" rpy="1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_jari_11"><origin xyz="${fp*-0.004} ${-1*(y_jari_vis + fp*0.0025)} ${fp*-0.016}" rpy="1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_baut_jari_12"><origin xyz="${fp*0.0} ${-1*(y_jari_vis + fp*0.0025)} ${fp*-0.023}" rpy="1.5708 0 0"/><geometry><mesh filename="package://lengan_description/meshes/k_baut.stl" scale="${fp*0.0020} ${fp*0.0020} ${fp*0.0020}"/></geometry><material name="gr_logam"/></visual>
+      <visual name="gripper_fitting_1"><origin xyz="${fp*0.004} ${-1*(sy_telapak_vis/2 + fp*0.0035)} ${0}" rpy="0 -0.462 0"/><geometry><mesh filename="package://lengan_description/meshes/k_tutup_konektor.stl" scale="${fp*0.0021} ${fp*0.0021} ${fp*0.0035}"/></geometry><material name="gr_kuningan"/></visual>
+      <visual name="gripper_selang_udara_1"><origin xyz="${-fp*0.0034} ${-1*(sy_telapak_vis/2 + fp*0.0035)} ${fp*0.0157}" rpy="0 -0.462 0"/><geometry><cylinder radius="${fp*0.0013}" length="${fp*0.035}"/></geometry><material name="gr_selang"/></visual>
+      </xacro:if>
+    </link>
     <joint name="gripper_joint" type="fixed">
       <parent link="tool0"/>
       <child link="gripper"/>
@@ -48,11 +116,14 @@
     </joint>
 
     <xacro:kotak nama="gripper_telapak" x="0" y="0" z="${-fp*tp['tebal']/2}"
-                 sx="${fp*tp['sx']}" sy="${fp*tp['sy']}" sz="${fp*tp['tebal']}" m="${fm*tp['massa']}"/>
+                 sx="${fp*tp['sx']}" sy="${fp*tp['sy']}" sz="${fp*tp['tebal']}" m="${fm*tp['massa']}" mat="gr_gelap"
+                 vsy="${sy_telapak_vis}"/>
     <xacro:kotak nama="gripper_jari_kiri" x="0" y="${y_jari}" z="${z_jari}"
-                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}"/>
+                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}" mat="gr_logam"
+                 vy="${y_jari_vis}"/>
     <xacro:kotak nama="gripper_jari_kanan" x="0" y="${-y_jari}" z="${z_jari}"
-                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}"/>
+                 sx="${fp*jr['sx']}" sy="${fp*jr['tebal']}" sz="${fp*jr['panjang']}" m="${fm*jr['massa']}" mat="gr_logam"
+                 vy="${-y_jari_vis}"/>
 
     <xacro:macro name="warna_gripper" params="link">
       <gazebo reference="${link}">

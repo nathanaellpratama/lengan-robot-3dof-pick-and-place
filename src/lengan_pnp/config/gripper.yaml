@@ -22,3 +22,7 @@ jari:
   panjang: 0.020
   jarak_dalam: 0.034 # sisi kubus 0.030 + celah 2 mm per sisi
   massa: 0.0022      # tiap jari; total gripper 0.0200 kg
+# Tampilan saja (pass visual kedua, A4; tidak dipakai fisika/gripper.py): jarak antar-muka dalam jari
+# VISUAL = lebar kardus visual (5/3 x 0.030) + 2 x 0.0012; dicek sama dengan tampilan.jarak_dalam_jari_visual.
+visual:
+  jarak_dalam_jari: 0.0524
