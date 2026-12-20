@@ -30,8 +30,11 @@ import yaml
 
 from lengan_eksperimen import jalankan as J
 from lengan_eksperimen import skenario as S
+from lengan_kinematika import dinamika as DN
+from lengan_kinematika import kinematika as KN
 from lengan_kinematika import skala as SK
 from lengan_kinematika import trajektori as T
+from lengan_kinematika import validasi as VL
 from lengan_pnp import antar_misi as AM
 from lengan_pnp import gripper as GR
 from lengan_pnp import konveyor as KV
@@ -56,6 +59,13 @@ DT_REM = 0.005                 # s, jarak titik perlambatan (kontroler menginter
 KEDIP = 0.5                    # s, setengah periode kedip tombol E-stop pagar saat ESTOP (H8, visual saja)
 VISUAL_ESTOP = 'estop_jamur'   # visual jamur tombol E-stop (tampilan._estop)
 BATAS_BATAL_LEPAS = 0.04                         # s, pelepasan yang pindah-nya < sekarang + ini dianggap sudah lepas
+# Amandemen 1. Jembatan lanjut dan jalur batal misi = sub-jalur garis segmen yang sudah diperiksa sebelum run, dengan
+# kecepatan <= V_MAKS dan percepatan <= batas R4 (aman tanpa menunggu); AM.periksa penuh tetap dijalankan di latar
+# (audit, N_AUDIT proses hangat, potongan berselang) dan audit gagal => ESTOP otomatis (H34, H35).
+N_AUDIT = 6
+A_PUNCAK = 10.0 / math.sqrt(3.0)                 # puncak |s''| kuintik henti-ke-henti, s = 10u^3 - 15u^4 + 6u^5
+V_PUNCAK = 1.875                                 # puncak |s'|
+TOL_GARIS = 1e-7                                 # rad, titik dianggap pada garis segmen teruji
 
 
 def ceil_ms(t: float) -> float:
@@ -132,6 +142,96 @@ def titik_rem(traj, s0: float, t_e: float, durasi: float, t_rem: float = None, d
     return out
 
 
+def segmen_garis(q0, q1, label: str, bawa: bool = False) -> AM.Segmen:
+    """Segmen kuintik henti-ke-henti q0 -> q1: durasi aturan produksi (puncak kecepatan <= V_MAKS, T.durasi_segmen)
+    diperpanjang bila perlu agar puncak percepatan <= batas R4 (amandemen 1, H34)."""
+    q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
+    dq = np.abs(q1 - q0)
+    d_v = T.durasi_segmen(q0, q1, S.V_MAKS)
+    d_a = math.sqrt(float((A_PUNCAK * dq / AM.batas_percepatan()).max()))
+    return AM.Segmen(q0.copy(), q1.copy(), ceil_ms(max(d_v, d_a)), 'gerak', label, bawa)
+
+
+def pada_garis(q, a, b, tol: float = TOL_GARIS):
+    """Parameter lambda in [0, 1] bila q terletak pada ruas garis a-b di ruang sendi (jarak <= tol), selain itu None."""
+    q, a, b = (np.asarray(x, float) for x in (q, a, b))
+    v = b - a
+    n2 = float(v @ v)
+    if n2 < 1e-18:
+        return 0.0 if np.linalg.norm(q - a) <= tol else None
+    lam = float((q - a) @ v / n2)
+    if lam < -1e-9 or lam > 1 + 1e-9:
+        return None
+    return lam if np.linalg.norm(q - (a + lam * v)) <= tol else None
+
+
+# ------------------------------------------------------------------ audit latar (potongan berselang, H35)
+def _audit_bagian(arg):
+    """Satu potongan AM.periksa: titik waktu indeks i, i+n, ... (validasi 1 ms dan celah). Hasil digabung
+    `gabung_audit` identik dengan AM.periksa utuh (diuji pytest)."""
+    titik, jenis, bawa, beban, rel, i, n = arg
+    traj = T.Trajektori([T.Titik(t, np.asarray(q, float), np.asarray(qd, float), np.asarray(qdd, float))
+                         for t, q, qd, qdd in titik])
+    t = np.arange(0.0, traj.durasi + 0.5e-3, 1e-3)[i::n]
+    pel, z_min, c_kolom, tau_m = [], np.inf, np.inf, np.zeros(3)
+    vm, am = np.zeros(3), np.zeros(3)
+    if len(t):
+        q, qd, qdd = traj.sampel(t)
+        for j in range(len(t)):
+            if not KN.dalam_batas(q[j]):
+                pel.append(f't={t[j]:.3f}: di luar batas sendi')
+            h = VL.validasi(q[j], 0.0)
+            z_min = min(z_min, min(h.z_min.values()))
+            c_kolom = min(c_kolom, h.celah_kolom)
+            if not h.aman:
+                pel.append(f't={t[j]:.3f}: {h}')
+            tau = DN.matriks_inersia(q[j], beban) @ qdd[j] + DN.coriolis(q[j], qd[j], beban) \
+                + DN.B_SENDI * qd[j] + DN.gravitasi(q[j], beban)
+            tau_m = np.maximum(tau_m, np.abs(tau))
+        vm, am = np.abs(qd).max(axis=0), np.abs(qdd).max(axis=0)
+    dt_c = 0.004 * SK.faktor('waktu')
+    ts = (np.arange(0.0, traj.durasi + 0.5 * dt_c, dt_c) if jenis == 'gerak' else np.array([0.0]))[i::n]
+    celah = {}
+    if len(ts):
+        qs, _, _ = traj.sampel(ts)
+        kotak = AM.kotak_rintangan()
+        for qi in qs:
+            for k, v in AM.celah_pose(qi, rel if bawa else None, kotak).items():
+                celah[k] = min(celah.get(k, np.inf), v)
+    return {'pel': pel, 'z_min': z_min, 'celah_kolom': c_kolom, 'vm': vm, 'tau': tau_m, 'am': am, 'celah': celah}
+
+
+def gabung_audit(bagian: list):
+    """Gabungan potongan menjadi hasil setara AM.periksa (aman, v_maks, a_maks, tau_maks, celah, pelanggaran)."""
+    from types import SimpleNamespace
+    pel = [x for b in bagian for x in b['pel']]
+    vm = np.max([b['vm'] for b in bagian], axis=0)
+    tau = np.max([b['tau'] for b in bagian], axis=0)
+    am = np.max([b['am'] for b in bagian], axis=0)
+    celah = {}
+    for b in bagian:
+        for k, v in b['celah'].items():
+            celah[k] = min(celah.get(k, np.inf), v)
+    if (vm > SK.KECEPATAN_MAKS).any():
+        pel.append(f'kecepatan referensi {np.round(vm, 3)} > {SK.KECEPATAN_MAKS} rad/s')
+    if (tau > DN.TORSI_MAKS).any():
+        pel.append(f'torsi model {np.round(tau, 3)} > {DN.TORSI_MAKS} N·m')
+    if celah['link'] < AM.CELAH or celah['gripper'] < AM.CELAH:
+        pel.append(f'celah rintangan {celah} < {AM.CELAH}')
+    if 'objek_sabuk' in celah and (celah['objek_sabuk'] < AM.CELAH_OBJEK_SABUK or celah['objek_lain'] < AM.CELAH):
+        pel.append(f'celah objek dibawa {celah}')
+    return SimpleNamespace(aman=not pel, v_maks=vm, a_maks=am, tau_maks=tau, celah=celah, pelanggaran=pel)
+
+
+def _titik_seg(seg: AM.Segmen) -> list:
+    z = [0.0, 0.0, 0.0]
+    return [(0.0, list(seg.q0), z, z), (seg.durasi, list(seg.q1), z, z)]
+
+
+def _hangat(_):
+    return os.getpid()
+
+
 # ------------------------------------------------------------------ runner
 class RunnerPanel:
     def __init__(self, a, folder: Path, perintah: PJ.Perintah, rek, kirim_status, log_panel, n_maks):
@@ -175,6 +275,10 @@ class RunnerPanel:
         self.peristiwa = []
         self.selesai_alasan = None
         self.t_home_akhir = None
+        self.garis: list = []               # (q0, q1, bawa) segmen yang diperiksa sebelum run (amandemen 1)
+        self.audit: list = []               # dict: label, t0, t1, futures, hasil
+        self.node_batal = None              # node tujuan segmen batal_k yang sedang berjalan
+        self.n_audit_gagal = 0
 
     # -------------------------------------------------------------- utilitas
     @property
@@ -233,7 +337,10 @@ class RunnerPanel:
 
     # -------------------------------------------------------------- perintah panel
     def perintah(self, teks: str, sumber: str):
-        hasil = self.pn.perintah(teks, self.now)
+        mj = True
+        if str(teks).strip().lower() == 'lengan_stop':
+            mj = self.menjepit(ceil_ms(self.now + MARGIN))
+        hasil = self.pn.perintah(teks, self.now, menjepit=mj)
         for h in hasil:
             self.catat(sumber, h)
             if not h.diterima:
@@ -256,6 +363,150 @@ class RunnerPanel:
 
     def _lengan_henti_bertahap(self):
         self.henti = True
+
+    # -------------------------------------------------------------- Stop hibrida (amandemen 1, K-H10)
+    def menjepit(self, t_c: float) -> bool:
+        """Batas beku A1.3: menjepit bila lekat kubus transfer berjalan sudah tercatat berhasil atau terjadwal
+        <= t_c (= t_cmd + MARGIN). Membawa / sesudah melepas (posisi atas_letak) dan pulang: perilaku lama."""
+        if self.posisi in ('atas_letak', 'pulang', 'home'):
+            return True
+        if self.posisi == 'atas_ambil':
+            return False
+        k = self.k
+        nm = self.transfer.get(k, {}).get('kubus', '')
+        if not nm:
+            return False
+        kb = self.kubus.get(nm)
+        if self.sudah('lekat', nm, k) or (kb is not None and kb.status == 'dibawa'):
+            return True
+        if self.rem_aktif is not None:
+            return False                                 # rem membatalkan lekat yang belum terjadi
+        for c in self.komit:
+            if c.label == f'diam_ambil_{k}' and not c.rem:
+                if any(j == 'lekat' and c.t0 + dt <= t_c + 1e-9 for j, dt, _ in c.spec.ev):
+                    return True
+        return False
+
+    def _lengan_batal_misi(self):
+        """Gripper belum menjepit: batalkan misi k, lekat dibatalkan, lengan langsung pulang lewat garis teruji."""
+        t_c = ceil_ms(self.now + MARGIN)
+        k = self.k
+        nm = self.transfer.get(k, {}).get('kubus', '')
+        if nm:
+            self.pp.kirim([f'batal_pilih lekat {nm} {t_c + OFF - 1e-6!r}'])
+        self.jadwal_internal = [j for j in self.jadwal_internal if j[1] != 'lengan']
+        self.tunggu = None
+        if self.rem_aktif is not None:                   # dari TAHAN: pulang dari titik beku
+            r = self.rem_aktif
+            self.rem_aktif = None
+            self.lanjut_tunda = False
+            q_s = r['q'].copy()
+            c = r['terpotong']
+            lab = c.label if c is not None else (r['sisa'][0].seg.label if r['sisa'] else
+                                                  (self.komit[-1].label if self.komit else 'tunggu'))
+            t_mulai = max(self.t_ujung, t_c)
+        else:
+            q_s, lab, t_mulai = self.potong_untuk_batal(t_c)
+        self.transfer.pop(k, None)
+        kb = self.kubus.get(nm) if nm else None
+        if kb is not None and kb.transfer == k:
+            kb.transfer = -1
+        self.henti = True
+        self.posisi = 'pulang'
+        specs = self.rute_batal(q_s, lab, k)
+        if specs:
+            self.komit_spec(specs, t_mulai)
+        else:
+            self.kirim_traj()
+        self.jadwal('lengan', 'tiba_home', self.t_ujung)
+        self.peristiwa.append(f'batal misi {k} dari {lab} (t_c={t_c:.3f})')
+        self.catat('runner', teks=f'batal misi {k} dari {lab} t_c={t_c:.4f}')
+
+    def potong_untuk_batal(self, t_c: float):
+        """Potong komit pada t_c: segmen gerak diperlambat sepanjang jalurnya (<= 0,9 R4), tahan berhenti di tempat.
+        Mengembalikan (q diam, label garis, waktu mulai jalur pulang)."""
+        j = next((i for i, c in enumerate(self.komit) if c.t0 <= t_c < c.t1 - 1e-9), None)
+        if j is None:
+            self.komit = [c for c in self.komit if c.t0 < t_c - 1e-9]
+            self.kirim_traj()
+            lab = self.komit[-1].label if self.komit else 'tunggu'
+            return self.q_ujung.copy(), lab, max(self.t_ujung, t_c)
+        c = self.komit[j]
+        lab = c.label
+        if c.label.startswith(ISIAN) and j + 1 < len(self.komit):
+            lab = self.komit[j + 1].label                # garis segmen sesudah isian (q isian = awal garis itu)
+        self.komit = self.komit[:j + 1]
+        s0 = round(t_c - c.t0, 6)
+        if c.spec.seg.jenis == 'gerak' and s0 > 0 and c.rem is None:
+            titik = self.rem_jalur(c, s0, t_c)
+            c.rem = (t_c, titik[-1][1].copy(), titik)
+            self.mulai_audit(f'perlambatan {c.label}',
+                             [(0.0, list(titik[0][1]), list(titik[0][2]), list(titik[0][3]))]
+                             + [(round(t - t_c, 6), list(q), list(qd), list(qdd)) for t, q, qd, qdd in titik[1:]],
+                             'gerak', c.spec.seg.bawa, c.spec.k, t_c, c.t1)
+        elif c.rem is None:
+            q0 = c.spec.seg.q0.copy()
+            c.rem = (t_c, q0, [(t_c, q0, np.zeros(3), np.zeros(3))])
+        self.kirim_traj()
+        return c.q_akhir.copy(), lab, c.t1
+
+    def rem_jalur(self, c: Komit, s0: float, t_c: float) -> list:
+        """Titik perlambatan sepanjang jalur (titik_rem) dengan T terkecil sehingga |qdd| titik <= 0,9 batas R4."""
+        traj = c.spec.seg.trajektori()
+        _, qd, _ = traj.sampel(s0)
+        a_lim = AM.batas_percepatan()
+        t_r = max(0.2, float((V_PUNCAK * np.abs(qd[0]) / (0.5 * a_lim)).max()))
+        titik = []
+        for _ in range(10):
+            t_r = math.ceil(round(t_r / DT_REM, 6)) * DT_REM
+            titik = titik_rem(traj, s0, t_c, c.spec.seg.durasi, t_rem=t_r)
+            if (np.max([np.abs(x[3]) for x in titik], axis=0) <= 0.9 * a_lim).all():
+                break
+            t_r *= 1.5
+        return titik
+
+    def node_garis(self, lab: str, k: int, q_s):
+        """Titik awal garis teruji tempat q_s berada (tujuan mundur), menurut label segmen."""
+        if lab.startswith('batal_') and self.node_batal is not None:
+            return self.node_batal.copy()
+        if lab.startswith('dari_home_'):
+            return S.HOME.copy()
+        if lab.startswith('jalur_a_') and k >= 1:
+            return AM.q_stasiun(KV.siklus(k - 1)[1], True)
+        if lab.startswith(('turun_ambil_', 'diam_ambil_', 'tahan_ambil_')):
+            return AM.q_stasiun(KV.siklus(k)[0], True)
+        return np.asarray(q_s, float).copy()
+
+    def rute_batal(self, q_s, lab: str, k: int) -> list:
+        """Mundur sepanjang garis ke node (HOME / atas stasiun), lalu ke_home dari node (segmen teruji sebelum run).
+        Bila syarat analitik tidak terpenuhi (tidak terjadi pada segmen produksi): satu segmen langsung ke HOME
+        diperiksa penuh lebih dulu (cadangan, dicatat)."""
+        q_s = np.asarray(q_s, float)
+        node = self.node_garis(lab, k, q_s)
+        specs = []
+        if np.abs(q_s - node).max() > 1e-9:
+            sg = segmen_garis(q_s, node, f'batal_{k}')
+            if not self.aman_analitik(sg):
+                return self.rute_cadangan(q_s, k, f'{lab}: batal tidak analitik')
+            specs.append(Spec(sg, -1))
+            self.mulai_audit(sg.label, _titik_seg(sg), 'gerak', False, -1, self.t_ujung, math.inf)
+        self.node_batal = node.copy()
+        if np.abs(node - S.HOME).max() > 1e-9:
+            hp = AM.gerak(node, S.HOME, label='ke_home')
+            if not self.sub_jalur(node, S.HOME, False):
+                return self.rute_cadangan(q_s, k, f'{lab}: node tanpa ke_home teruji')
+            specs.append(Spec(hp))
+        return specs
+
+    def rute_cadangan(self, q_s, k: int, alasan: str) -> list:
+        self.catat('runner', teks=f'batal cadangan ({alasan}): periksa penuh segmen langsung ke HOME')
+        sg = segmen_garis(q_s, S.HOME, f'batal_{k}')
+        h = AM.periksa(sg, self.pm.beban)
+        self.node_batal = S.HOME.copy()
+        if not h.aman:
+            self.catat('runner', teks=f'batal cadangan tidak aman: {h.pelanggaran[:2]}; lengan ditahan')
+            return []
+        return [Spec(sg, -1)]
 
     def _lengan_rem(self):
         self.rem(self.now + MARGIN)
@@ -548,33 +799,101 @@ class RunnerPanel:
             sisa = [x.spec for x in self.komit[j + 1:] if not x.label.startswith(ISIAN)]
             self.komit = self.komit[:j + 1]
             s = round(t_e - c.t0, 6)
-            if c.spec.seg.jenis == 'gerak' and s > 0:
+            batal = c.rem is not None                    # komit sudah diperlambat oleh Stop hibrida
+            if batal and t_e > c.rem[0] + 1e-9:
+                # ESTOP di tengah perlambatan Stop (amandemen 1): referensi perlambatan pada t_e, lalu diam 1 ms.
+                # Titik awal (0, q0) + titik perlambatan mereproduksi segmen asli sampai t_c (kuintik Hermite unik).
+                z = np.zeros(3)
+                pts = [T.Titik(0.0, c.spec.seg.q0.copy(), z, z)]
+                pts += [T.Titik(round(t - c.t0, 6), q, qd, qdd) for t, q, qd, qdd in c.rem[2]]
+                qe, qde, qdde = T.Trajektori(pts).sampel(min(s, pts[-1].t))
+                titik = [x for x in c.rem[2] if x[0] < t_e - 1e-9] + [(t_e, qe[0].copy(), qde[0].copy(),
+                                                                         qdde[0].copy())]
+                c.rem = (t_e, qe[0].copy(), titik)
+            elif c.spec.seg.jenis == 'gerak' and s > 0:
                 titik = titik_rem(c.spec.seg.trajektori(), s, t_e, c.spec.seg.durasi)
                 c.rem = (t_e, titik[-1][1].copy(), titik)
             else:                                        # tahan, atau tepat di awal gerak: diam
                 q0 = c.spec.seg.q0.copy()
                 c.rem = (t_e, q0, [(t_e, q0, np.zeros(3), np.zeros(3))])
-            terpotong = None if c.label.startswith(ISIAN) else c
+            # komit yang sedang diperlambat Stop: lanjut meneruskan jalur batal (sisa), bukan segmen asli
+            terpotong = None if (batal or c.label.startswith(ISIAN)) else c
         self.kirim_traj()
         self.lanjut_tunda = False
         self.rem_aktif = {'t_e': t_e, 'terpotong': terpotong, 'sisa': sisa, 'jembatan': None, 'fut': None,
                           'q': self.q_ujung.copy()}
         # transfer: waktu yang dipengaruhi rem dihitung ulang saat lanjut
         self.peristiwa.append(f'ESTOP lengan t_e={t_e:.3f}' + (f' di {terpotong.label}' if terpotong else ''))
-        # jembatan diperiksa sekarang (selama lengan ditahan) di proses terpisah agar siklus runner tidak tertahan
+        # jembatan (amandemen 1, H34): sub-jalur garis segmen terpotong ke ujungnya, aturan gerak produksi + R4.
+        # Aman analitik => siap seketika, AM.periksa penuh berjalan di latar (audit). Selain itu (tidak terjadi pada
+        # segmen produksi) jembatan menunggu pemeriksaan penuh seperti H21.
         if terpotong is not None and terpotong.spec.seg.jenis == 'gerak':
             sg = terpotong.spec.seg
-            jb = AM.Segmen(self.rem_aktif['q'].copy(), sg.q1.copy(), sg.durasi, 'gerak', sg.label, sg.bawa)
+            jb = segmen_garis(self.rem_aktif['q'], sg.q1, sg.label, sg.bawa)
             self.rem_aktif['jb'] = jb
-            self.rem_aktif['fut'] = self.pelaksana().submit(
-                AM.periksa, jb, self.pm.beban, self.rel_bawa(terpotong.spec.k) if sg.bawa else None)
+            if self.aman_analitik(jb):
+                self.rem_aktif['jembatan'] = jb
+                self.mulai_audit(f'jembatan {sg.label}', _titik_seg(jb), 'gerak', sg.bawa, terpotong.spec.k,
+                                 math.inf, math.inf)
+                self.rem_aktif['audit'] = self.audit[-1]
+            else:
+                self.catat('runner', teks=f'jembatan {sg.label} tidak analitik: menunggu pemeriksaan penuh')
+                self.rem_aktif['fut'] = self.pelaksana().submit(
+                    AM.periksa, jb, self.pm.beban, self.rel_bawa(terpotong.spec.k) if sg.bawa else None)
 
     def pelaksana(self):
         if self.exe is None:
             import concurrent.futures as CF
             import multiprocessing as mp
-            self.exe = CF.ProcessPoolExecutor(1, mp_context=mp.get_context('spawn'))
+            self.exe = CF.ProcessPoolExecutor(N_AUDIT, mp_context=mp.get_context('spawn'))
         return self.exe
+
+    def hangatkan(self):
+        """Mulai proses audit sebelum kontroler aktif (impor modul tidak menunda perintah panel)."""
+        for f in [self.pelaksana().submit(_hangat, i) for i in range(N_AUDIT)]:
+            f.result()
+
+    # -------------------------------------------------------------- keamanan analitik + audit (amandemen 1)
+    def sub_jalur(self, q0, q1, bawa: bool) -> bool:
+        """q0 dan q1 pada ruas garis segmen yang diperiksa sebelum run (bawa: diperiksa dengan objek)."""
+        for a, b, bw in self.garis:
+            if (bw or not bawa) and pada_garis(q0, a, b) is not None and pada_garis(q1, a, b) is not None:
+                return True
+        return False
+
+    def aman_analitik(self, seg: AM.Segmen) -> bool:
+        """Sub-jalur garis teruji + puncak kecepatan <= V_MAKS + puncak percepatan <= R4."""
+        dq = np.abs(seg.q1 - seg.q0)
+        d = seg.durasi
+        return bool((V_PUNCAK * dq / d <= S.V_MAKS + 1e-9).all()
+                    and (A_PUNCAK * dq / d ** 2 <= AM.batas_percepatan() + 1e-9).all()
+                    and self.sub_jalur(seg.q0, seg.q1, seg.bawa))
+
+    def mulai_audit(self, label: str, titik: list, jenis: str, bawa: bool, k: int, t0: float, t1: float):
+        rel = self.rel_bawa(k) if bawa and k >= 0 else None
+        fut = [self.pelaksana().submit(_audit_bagian, (titik, jenis, bawa, self.pm.beban, rel, i, N_AUDIT))
+               for i in range(N_AUDIT)]
+        self.audit.append({'label': label, 't0': t0, 't1': t1, 'fut': fut, 'dinding0': time.time()})
+
+    def periksa_audit(self):
+        """Hasil audit latar: dicatat; gagal pada segmen yang belum selesai => ESTOP otomatis."""
+        sisa = []
+        for a in self.audit:
+            if not all(f.done() for f in a['fut']):
+                sisa.append(a)
+                continue
+            h = gabung_audit([f.result() for f in a['fut']])
+            self.catat('runner', teks=f'audit {a["label"]} aman={int(h.aman)} '
+                                      f'dinding={time.time() - a["dinding0"]:.2f}s')
+            if not h.aman:
+                self.n_audit_gagal += 1
+                self.peristiwa.append(f'audit gagal {a["label"]}: {h.pelanggaran[:2]}')
+                if self.rem_aktif is not None and self.rem_aktif.get('audit') is a:
+                    self.rem_aktif['jembatan'] = False          # lanjut ditolak (lengan masih ditahan)
+                elif self.now < a['t1'] and self.pn.lengan != PN.ESTOP:
+                    self.perintah('lengan_estop', 'audit')
+        self.audit = sisa
+
 
     def jembatan_siap(self) -> bool:
         """Hasil pemeriksaan jembatan sudah ada (atau tidak diperlukan)."""
@@ -605,18 +924,32 @@ class RunnerPanel:
         if r['jembatan'] is False:
             self.catat('runner', teks='lanjut ditolak: jembatan tidak aman')
             return
-        t0 = max(self.t_ujung, ceil_ms(self.now + LA))
+        t0 = max(self.t_ujung, ceil_ms(self.now + MARGIN))          # amandemen 1: MARGIN (dulu LA)
         specs = []
         c = r['terpotong']
         if c is not None:
             sg = c.spec.seg
             if sg.jenis == 'gerak':
                 specs.append(Spec(r['jembatan'], c.spec.k, []))
+                if r.get('audit') is not None:
+                    r['audit']['t0'] = t0
+                    r['audit']['t1'] = t0 + r['jembatan'].durasi
             else:
                 specs.append(Spec(AM.tahan(sg.q1, sg.durasi, label=sg.label, bawa=sg.bawa), c.spec.k,
                                   self.ev_belum(c.spec)))
         for sp in r['sisa']:
             specs.append(Spec(sp.seg, sp.k, self.ev_belum(sp)))
+        if c is None and specs and specs[0].seg.jenis == 'gerak' \
+                and np.abs(specs[0].seg.q0 - self.q_ujung).max() > 1e-9:
+            sg = specs[0].seg
+            jb = segmen_garis(self.q_ujung, sg.q1, sg.label, sg.bawa)
+            if not self.aman_analitik(jb):
+                self.catat('runner', teks=f'lanjut ditolak: {sg.label} dari titik beku tidak analitik')
+                self.rem_aktif = r
+                return
+            specs[0] = Spec(jb, specs[0].k, specs[0].ev)
+            self.mulai_audit(f'jembatan {sg.label}', _titik_seg(jb), 'gerak', sg.bawa, specs[0].k, t0,
+                             t0 + jb.durasi)
         self.rem_aktif = None
         # transfer yang dipotong: hapus waktu lama agar dicatat ulang dari komit baru
         if specs:
@@ -655,7 +988,7 @@ class RunnerPanel:
             self.posisi = 'atas_letak_bawa'
         elif label.startswith('naik_letak_'):
             self.posisi = 'atas_letak'
-        elif label == 'ke_home':
+        elif label == 'ke_home' or (label.startswith('batal_') and np.abs(self.q_ujung - S.HOME).max() < 1e-9):
             self.posisi = 'pulang'
             if self.henti or self.batas_tercapai():
                 self.jadwal('lengan', 'tiba_home', self.t_ujung)
@@ -959,7 +1292,8 @@ class Skenario:
     {"setelah": 12.0, "perintah": "..."}                relatif terhadap entri sebelumnya
     {"fase": "turun_ambil_1", "frac": 0.4, "perintah"}  saat segmen berlabel itu (dikomit) mencapai fraksi frac
                                                         (dikurangi MARGIN agar titik rem jatuh pada frac)
-    {"saat": {"lengan": "SIAP_HOME"}, "setelah": 1.0, "perintah"}  setelah keadaan tercapai"""
+    {"saat": {"lengan": "SIAP_HOME"}, "setelah": 1.0, "perintah"}  setelah keadaan tercapai
+    {"kondisi": "kosong", "atau_t": 40.0, "perintah"}      lengan di fase gripper kosong (paling lambat atau_t)"""
 
     def __init__(self, entri: list):
         self.entri = list(entri)
@@ -992,6 +1326,10 @@ class Skenario:
             keluar = any(kb.status == 'keluar' and kb.t_gerak_keluar + 0.1 <= now <= kb.t_gerak_keluar + 11.2
                          for kb in ks)
             ok = masuk and keluar and rn.beku is None
+        elif e.get('kondisi') == 'kosong':
+            # amandemen 1 (K-H8 tambahan): lengan bekerja di fase gripper kosong; paling lambat atau_t
+            ok = ((rn.pn.lengan in (PN.JALAN, PN.TUNGGU) and rn.posisi in ('atas_ambil', 'atas_letak_bawa')
+                   and not rn.menjepit(ceil_ms(now + MARGIN))) or now >= e.get('atau_t', math.inf))
         elif 'saat' in e:
             if self.t_saat is None and all(getattr(rn.pn, k) == v for k, v in e['saat'].items()):
                 self.t_saat = now
@@ -1168,6 +1506,10 @@ def jalankan(a) -> int:
             f_st.write(json.dumps(d) + '\n')
         perintah = PJ.Perintah(folder / f'{nama_run}_perintah.txt')
         rn = RunnerPanel(a, folder, perintah, rek, kirim_status, w_pl, n_maks)
+        # garis teruji (amandemen 1): semua segmen gerak yang diperiksa aman sebelum run
+        rn.garis = [(sg.q0.copy(), sg.q1.copy(), bool(sg.bawa)) for sg, _ in rekam.daftar if sg.jenis == 'gerak']
+        rn.garis += [(sg.q0.copy(), sg.q1.copy(), False) for sg in ekstra]
+        rn.hangatkan()
         if not PJ.rek_tunggu(rek, lambda: rek.t >= 0, 180):
             raise RuntimeError('kontroler tidak aktif dalam 180 s')
         if not PJ.rek_tunggu(rek, lambda: rek.pub.get_subscription_count() > 0, 30):
@@ -1214,6 +1556,7 @@ def jalankan(a) -> int:
             if rn.lanjut_tunda and rn.jembatan_siap() and rn.pn.lengan == PN.JALAN:
                 rn.lanjut_rem()
             rn.rencanakan_lengan()
+            rn.periksa_audit()
             rn.periksa_transfer_selesai(w_sik, lambda: rtf_info['rtf'])
             f_sik.flush()
             f_pl.flush()
@@ -1250,6 +1593,7 @@ def jalankan(a) -> int:
             status['t_akhir_ref'] = rn.t_ujung
             status['keadaan_akhir'] = {'lengan': rn.pn.lengan, 'konveyor': rn.pn.konveyor}
             status['transfer_selesai'] = len(rn.transfer_selesai)
+            status['audit_gagal'] = rn.n_audit_gagal
             if skenario is not None:
                 status['skenario_terjadi'] = skenario.terjadi
             rn.simpan()

@@ -29,6 +29,7 @@ BATAL_HENTI = 'batal_henti'      # lengan: batalkan berhenti bertahap, terus bek
 REM = 'rem'                      # lengan: rem darurat / konveyor: bekukan semua
 BUKA = 'buka'                    # reset: buka kunci ESTOP (tetap beku)
 KURAS_AKSI = 'kuras'             # konveyor: tanpa pelepasan baru, habiskan kubus di sabuk
+BATAL_MISI = 'batal_misi'        # lengan (amandemen 1, K-H10): gripper belum menjepit -> batalkan misi, langsung HOME
 
 # Tabel transisi (keadaan, perintah) -> (keadaan baru, aksi). Pasangan yang tidak ada = diabaikan.
 TABEL_LENGAN = {
@@ -56,6 +57,13 @@ TABEL_KONVEYOR = {
     (TAHAN, 'konv_stop'): (KURAS, (LANJUT, KURAS_AKSI)),
     (TAHAN, 'konv_estop'): (ESTOP, (REM,)),
     (ESTOP, 'reset'): (TAHAN, (BUKA,)),
+}
+# Amandemen 1 (K-H10): Stop saat gripper BELUM menjepit kardus menggantikan baris lengan_stop di atas.
+# Batas menjepit ditentukan runner (lekat tercatat berhasil atau terjadwal <= t_cmd + MARGIN).
+TABEL_STOP_KOSONG = {
+    (JALAN, 'lengan_stop'): (BERHENTI_BERTAHAP, (BATAL_MISI,)),
+    (TUNGGU, 'lengan_stop'): (BERHENTI_BERTAHAP, (BATAL_MISI,)),
+    (TAHAN, 'lengan_stop'): (BERHENTI_BERTAHAP, (BATAL_MISI,)),
 }
 # Kejadian internal (keadaan, kejadian) -> keadaan baru
 INTERNAL_LENGAN = {
@@ -108,8 +116,9 @@ class Panel:
     konveyor: str = BERHENTI
     log: list = field(default_factory=list)
 
-    def perintah(self, teks: str, t: float) -> list[Hasil]:
-        """Satu perintah panel. Mengembalikan satu Hasil per subsistem yang dituju (reset: keduanya)."""
+    def perintah(self, teks: str, t: float, menjepit: bool = True) -> list[Hasil]:
+        """Satu perintah panel. Mengembalikan satu Hasil per subsistem yang dituju (reset: keduanya).
+        `menjepit` (hanya untuk lengan_stop): False = gripper belum menjepit kardus -> aksi BATAL_MISI (K-H10)."""
         p = str(teks).strip().lower()
         if p not in PERINTAH:
             h = [Hasil(p, t, '-', False, alasan='perintah tidak dikenal')]
@@ -120,13 +129,15 @@ class Panel:
             else:
                 h = [x for x in h if x.diterima]
         else:
-            h = [self._terapkan('lengan' if p.startswith('lengan_') else 'konveyor', p, t)]
+            h = [self._terapkan('lengan' if p.startswith('lengan_') else 'konveyor', p, t, menjepit)]
         self.log += h
         return h
 
-    def _terapkan(self, sub: str, p: str, t: float) -> Hasil:
+    def _terapkan(self, sub: str, p: str, t: float, menjepit: bool = True) -> Hasil:
         tabel = TABEL_LENGAN if sub == 'lengan' else TABEL_KONVEYOR
         dari = getattr(self, sub)
+        if sub == 'lengan' and not menjepit and (dari, p) in TABEL_STOP_KOSONG:
+            tabel = TABEL_STOP_KOSONG
         if (dari, p) not in tabel:
             return Hasil(p, t, sub, False, dari, dari, (), _alasan_tolak(sub, dari, p))
         ke, aksi = tabel[(dari, p)]

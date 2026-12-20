@@ -158,3 +158,44 @@ def test_urutan_skenario():
         pn.perintah(p, float(i))
         assert (pn.lengan, pn.konveyor) == (sl, sk), p
     assert [round(h.t) for h in pn.log] == list(range(len(seq)))
+
+
+# ------------------------------------------------------------------ amandemen 1 (K-H10): Stop hibrida
+@pytest.mark.parametrize('s,p', list(itertools.product(L, PN.PERINTAH)))
+def test_stop_kosong_semua_pasangan(s, p):
+    """Gripper belum menjepit: keadaan tujuan sama dengan tabel 3.1; hanya aksi lengan_stop yang berubah."""
+    pn = PN.Panel(lengan=s, konveyor='JALAN')
+    h = pn.perintah(p, 1.0, menjepit=False)
+    harap = HARAP_LENGAN.get((s, p)) if p.startswith('lengan_') else None
+    if p.startswith('lengan_'):
+        assert h[0].diterima == (harap is not None)
+        assert pn.lengan == (harap or s)
+        if p == 'lengan_stop' and harap is not None:
+            assert h[0].aksi == (PN.BATAL_MISI,)
+
+
+@pytest.mark.parametrize('s', ['JALAN', 'TUNGGU', 'TAHAN'])
+def test_stop_menjepit_aksi_lama(s):
+    """Sudah menjepit (bawaan): aksi lama tidak berubah (K-H3)."""
+    pn = PN.Panel(lengan=s)
+    a = pn.perintah('lengan_stop', 1.0, menjepit=True)[0].aksi
+    assert a == ((PN.LANJUT, PN.HENTI_BERTAHAP) if s == 'TAHAN' else (PN.HENTI_BERTAHAP,))
+    pn2 = PN.Panel(lengan=s)
+    assert pn2.perintah('lengan_stop', 1.0)[0].aksi == a
+
+
+def test_stop_kosong_lalu_start_ulang():
+    """Batal misi -> BERHENTI_BERTAHAP -> tiba_home -> SIAP_HOME (kuning) -> start = JALAN (misi diulang runner)."""
+    pn = PN.Panel(lengan='JALAN')
+    assert pn.perintah('lengan_stop', 1.0, menjepit=False)[0].aksi == (PN.BATAL_MISI,)
+    assert pn.lengan == 'BERHENTI_BERTAHAP' and pn.menara() == PN.MENARA_KUNING
+    assert pn.kejadian('lengan', 'tiba_home', 5.0).diterima
+    assert pn.lengan == 'SIAP_HOME' and pn.menara() == PN.MENARA_KUNING
+    assert pn.perintah('lengan_start', 6.0)[0].aksi == (PN.MULAI,)
+
+
+def test_stop_kosong_tidak_berlaku_di_luar_tabel():
+    for s in ('SIAP_HOME', 'BERHENTI_BERTAHAP', 'ESTOP'):
+        pn = PN.Panel(lengan=s)
+        assert not pn.perintah('lengan_stop', 1.0, menjepit=False)[0].diterima
+        assert pn.lengan == s

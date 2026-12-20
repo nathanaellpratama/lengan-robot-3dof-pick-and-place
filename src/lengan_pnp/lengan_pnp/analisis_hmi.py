@@ -357,6 +357,83 @@ def k_h3(r: Run) -> list:
     return out
 
 
+# ------------------------------------------------------------------ K-H10 Stop hibrida (amandemen 1)
+GESER_KUBUS = 1e-3      # m
+YAW_KUBUS = 0.1         # derajat
+
+
+def _yaw(r: Run, nm, j):
+    w, x, y, z = (float(U.kolom(r.kp, r.pose, f'{nm}_q{c}')[j]) for c in 'wxyz')
+    return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def k_h10(r: Run, transfer: list) -> list:
+    """Setiap lengan_stop diterima: belum menjepit (aksi batal_misi) -> kriteria A1.3; menjepit -> misi selesai
+    (transfer yang berjalan lulus K1-K5) + butir K-H3."""
+    out = []
+    tiba = [x for x in r.pl if x['perintah'] == 'tiba_home' and x['diterima'] == '1']
+    starts = [x for x in r.pl if x['perintah'] == 'lengan_start' and x['diterima'] == '1']
+    batal = [x for x in r.pl if x['sumber'] == 'runner' and x['perintah'].startswith('batal misi')]
+    h3 = {round(x['t_cmd'], 4): x for x in k_h3(r)}
+    t_grip = [k for k in r.kj if k['jenis'] == 'lekat' and k['berhasil']]
+    for s_ in r.perintah('lengan_stop'):
+        tc = s_['t']
+        kosong = 'batal_misi' in s_['aksi']
+        it = dict(h3.get(round(tc, 4), {'lulus': False, 'alasan': 'tidak tiba di HOME'}))
+        th = it.get('t_tiba')
+        item = {'t_cmd': tc, 'dari': s_['dari'], 'kosong': kosong, 't_tiba': th,
+                'tiba_setelah_s': (th - tc) if th else None, 'galat_home_mm': it.get('galat_home_mm'),
+                'terpasang_tiba': it.get('terpasang'), 'keadaan': it.get('keadaan'), 'menara': it.get('menara'),
+                'home_lulus': bool(it.get('lulus'))}
+        st = next((x for x in starts if th is not None and x['t'] > th), None)
+        if kosong:
+            b = next((x for x in batal if abs(x['t'] - tc) < 0.03), None)
+            k = int(b['perintah'].split()[2]) if b else None
+            item['k'] = k
+            item['fase'] = b['perintah'].split(' dari ')[1].split()[0] if b else None
+            t1 = th if th is not None else r.t[-1]
+            sel = np.where((r.t >= tc) & (r.t <= t1))[0][::10]
+            c = A._celah_potong(r.q[sel]) if len(sel) else np.full((1, 2), np.inf)
+            item['celah_link_min_m'] = float(c[:, 0].min())
+            item['celah_gripper_min_m'] = float(c[:, 1].min())
+            j0, j1 = r.i_pose(tc), r.i_pose(t1 + 0.5)
+            item['terpasang_selama'] = int(sum(r.lekat(nm)[j0:j1 + 1].any() for nm in r.kubus))
+            item['lekat_setelah_cmd'] = sum(1 for x in t_grip if tc < x['t_jadwal'] - OFF <= t1)
+            # kubus siap di stasiun ambil saat t_cmd
+            kubus_st, geser, dyaw = None, None, None
+            if k is not None:
+                sx, sy = KV.stasiun(KV.siklus(k)[0])
+                for nm in r.kubus:
+                    pp = r.pos(nm)
+                    if (not r.lekat(nm)[j0] and math.hypot(pp[j0, 0] - sx, pp[j0, 1] - sy) < 0.02 * 4
+                            and abs(pp[j0, 2] - (KV.H_SABUK + MI.A / 2)) < 0.01
+                            and np.linalg.norm(pp[j0] - pp[r.i_pose(tc - 0.5)]) < 1e-3):
+                        kubus_st = nm
+                        j2 = r.i_pose(st['t']) if st else len(r.ts) - 1
+                        geser = float(np.linalg.norm(pp[j0:j2 + 1] - pp[j0], axis=1).max())
+                        y0 = _yaw(r, nm, j0)
+                        dyaw = max(abs((_yaw(r, nm, j) - y0 + 180) % 360 - 180) for j in range(j0, j2 + 1, 10))
+            item.update({'kubus_stasiun': kubus_st, 'geser_kubus_mm': None if geser is None else 1e3 * geser,
+                         'yaw_kubus_deg': dyaw})
+            # misi diulang: transfer pertama yang mulai setelah Start berikutnya
+            ul = next((x for x in transfer if st is not None and x['t_mulai'] >= st['t'] - 1e-6), None)
+            item['ulang'] = None if ul is None else {'k': ul['k'], 'kubus': ul['kubus'], 'dari': ul['dari'],
+                                                     'ke': ul['ke'], 'berhasil': ul['berhasil']}
+            ok_ulang = bool(ul is not None and k is not None and ul['k'] == k
+                            and (ul['dari'], ul['ke']) == tuple(KV.siklus(k)) and ul['berhasil']
+                            and (kubus_st is None or ul['kubus'] == kubus_st))
+            item['lulus'] = bool(item['home_lulus'] and item['celah_link_min_m'] >= AM.CELAH
+                                 and item['celah_gripper_min_m'] >= AM.CELAH and item['terpasang_selama'] == 0
+                                 and item['lekat_setelah_cmd'] == 0
+                                 and (geser is None or (geser <= GESER_KUBUS and dyaw <= YAW_KUBUS)) and ok_ulang)
+        else:
+            tr = next((x for x in transfer if x['t_mulai'] <= tc + 1e-6 and x['t_selesai'] >= tc - 1e-6), None)
+            item['transfer'] = None if tr is None else {'k': tr['k'], 'berhasil': tr['berhasil']}
+            item['lulus'] = bool(item['home_lulus'] and tr is not None and tr['berhasil'])
+        out.append(item)
+    return out
+
+
 # ------------------------------------------------------------------ K-H4 stop konveyor
 def pindah_sabuk(r: Run):
     """Kejadian pindah terlaksana ke sabuk masuk (z = H_SABUK + A/2), bukan parkir."""
@@ -689,6 +766,7 @@ def analisis(folder: Path, produksi: bool = False) -> dict:
     h['skenario'] = {'semua': len(per), 'diterima': sum(per.values())}
     if produksi:
         h['produksi'] = A.analisis(Path(folder))
+        h['K-H10'] = k_h10(r, h['produksi'].get('transfer', []))
         h['produksi'].pop('transfer', None)
     return h
 
