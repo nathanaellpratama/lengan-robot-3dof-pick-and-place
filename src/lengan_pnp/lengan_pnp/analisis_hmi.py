@@ -118,11 +118,17 @@ class Run:
 
 # ------------------------------------------------------------------ referensi kontinu (H3)
 def referensi_kontinu(r: Run) -> dict:
-    dq = np.abs(np.diff(r.qr, axis=0))
+    """Lompatan referensi antar sampel log berurutan (selang 1 ms). Celah log (pesan log hilang di perekam) tidak
+    dihitung sebagai lompatan tetapi dilaporkan terpisah beserta lompatan di seberang celah."""
+    dt = np.diff(r.t)
+    ok = dt <= 0.0015
+    dq = np.abs(np.diff(r.qr, axis=0)).max(axis=1)
     p = A.fk_banyak(r.qr)
     dp = np.linalg.norm(np.diff(p, axis=0), axis=1)
-    return {'lompat_sendi_maks_rad': float(dq.max()), 'lompat_ujung_maks_mm': float(1e3 * dp.max()),
-            'lulus': bool(dq.max() <= 0.01 and dp.max() <= 1e-3)}
+    celah = [{'t0': float(r.t[i]), 'dt_s': float(dt[i]), 'beda_sendi_rad': float(dq[i])}
+             for i in np.where(~ok)[0]]
+    return {'lompat_sendi_maks_rad': float(dq[ok].max()), 'lompat_ujung_maks_mm': float(1e3 * dp[ok].max()),
+            'celah_log': celah, 'lulus': bool(dq[ok].max() <= 0.01 and dp[ok].max() <= 1e-3)}
 
 
 # ------------------------------------------------------------------ K-H2 ESTOP lengan
@@ -254,18 +260,68 @@ def k_h4(r: Run) -> list:
                 parkir.append({'kubus': nm, 't_gerak': t0, 't_parkir': tp,
                                'lulus': bool(tp is not None and tp <= t0 + BATAS_PARKIR)})
         ke_berhenti = next((x['t'] for x in r.pl if x['perintah'] == 'kosong' and x['diterima'] == '1'
-                            and x['t'] > tc), None)
-        akhir = diam_akhir(r)
-        portal = {b: (r.lampu_pada(f'portal_lampu0_{b}', r.t[-1]), r.lampu_pada(f'portal_lampu1_{b}', r.t[-1]))
-                  for b in KV.sabuk()}
+                            and x['t'] >= tc), None)
+        # KURAS terputus oleh perintah konveyor lain (ESTOP/start) sebelum kosong: K-H4 tidak berlaku (uji acak)
+        sela = next((x for x in r.pl if x['subsistem'] == 'konveyor' and x['diterima'] == '1' and x['sumber'] != 'internal'
+                     and tc < x['t'] < (ke_berhenti if ke_berhenti is not None else math.inf)), None)
+        if sela is not None:
+            out.append({'t_cmd': tc, 'terputus_oleh': sela['perintah'], 't_sela': sela['t'], 'lulus': None})
+            continue
+        # pelepasan dihitung sampai konveyor dijalankan lagi
+        t_start = next((x['t'] for x in r.perintah('konv_start') if x['t'] > tc), math.inf)
+        lepas_setelah = [x for x in lepas_setelah if x[1] < t_start]
+        # keadaan BERHENTI: 2 s sesudah t_berhenti (atau sampai start berikut) semua diam, portal merah
+        if ke_berhenti is not None:
+            t1 = min(ke_berhenti + 2.0, t_start, r.ts[-1])
+            akhir = diam_rentang(r, ke_berhenti, t1)
+            tp = min(ke_berhenti + 0.5, t1)
+            portal = {b: (r.lampu_pada(f'portal_lampu0_{b}', tp), r.lampu_pada(f'portal_lampu1_{b}', tp))
+                      for b in KV.sabuk()}
+        else:
+            akhir, portal = {'lulus': False}, {}
+        diam_stasiun = stasiun_ambil_diam(r, tc, min(t_start, r.ts[-1]))
         item = {'t_cmd': tc, 'pelepasan_setelah': lepas_setelah, 'parkir_keluar': parkir,
-                't_berhenti': ke_berhenti, 'akhir_diam': akhir, 'portal_akhir_merah_hijau': portal,
-                'kubus_model': len(r.kubus)}
+                't_berhenti': ke_berhenti, 'diam_saat_berhenti': akhir, 'portal_merah_hijau': portal,
+                'stasiun_ambil_geser': diam_stasiun, 'kubus_model': len(r.kubus)}
         item['lulus'] = bool(not lepas_setelah and all(p['lulus'] for p in parkir) and ke_berhenti is not None
-                             and akhir['lulus'] and all(v == (True, False) for v in portal.values())
-                             and len(r.kubus) == 8)
+                             and akhir['lulus'] and portal and all(v == (True, False) for v in portal.values())
+                             and all(v < 1.0 for v in diam_stasiun.values()) and len(r.kubus) == 8)
         out.append(item)
     return out
+
+
+def stasiun_ambil_diam(r: Run, t0, t1) -> dict:
+    """Pergeseran (mm) kubus yang diam di stasiun ambil pada t0 sampai diambil (lekat) atau t1."""
+    out = {}
+    j0 = r.i_pose(t0)
+    for nm in r.kubus:
+        p = r.pos(nm)
+        lk = r.lekat(nm)
+        for b in KV.sabuk():
+            if not b.startswith('masuk'):
+                continue
+            sx, sy = KV.stasiun(b)
+            if lk[j0] or math.hypot(p[j0, 0] - sx, p[j0, 1] - sy) > 0.01:
+                continue
+            j1 = r.i_pose(t1)
+            sel = np.where(lk[j0:j1 + 1])[0]
+            if len(sel):
+                j1 = j0 + int(sel[0]) - 1
+            if j1 > j0:
+                out[nm] = float(1e3 * np.linalg.norm(p[j0:j1 + 1] - p[j0], axis=1).max())
+    return out
+
+
+def diam_rentang(r: Run, t0, t1) -> dict:
+    w = (r.ts >= t0) & (r.ts <= t1)
+    m = 0.0
+    for nm in r.kubus:
+        p = r.pos(nm)[w]
+        if len(p):
+            m = max(m, float(np.linalg.norm(p - p[0], axis=1).max()))
+    mg = max((float(np.ptp(U.kolom(r.kp, r.pose, g)[w])) for g in r.garis if w.any()), default=0.0)
+    return {'t0': t0, 't1': t1, 'kubus_geser_mm': 1e3 * m, 'rusuk_geser_mm': 1e3 * mg,
+            'lulus': bool(m < 1e-3 and mg < 1e-3)}
 
 
 def diam_akhir(r: Run, detik=2.0) -> dict:
@@ -322,14 +378,18 @@ def k_h5(r: Run) -> list:
 
 
 def lompatan_setelah(r: Run, t0, detik=30.0) -> dict:
-    """Lompatan > 5 mm per sampel pose setelah lanjut, kecuali teleport tersembunyi dan bungkus rusuk."""
+    """Lompatan > 5 mm per sampel pose setelah lanjut pada kubus tak terpasang (subjek K-H5) dan rusuk, kecuali
+    teleport tersembunyi dan bungkus rusuk. Kubus terpasang ikut gerak lengan (ujung s = 4 bisa > 0,5 m/s)."""
     w = np.where((r.ts >= t0) & (r.ts <= t0 + detik))[0]
     pel = []
     for nm in r.kubus:
         p = r.pos(nm)
+        lk = r.lekat(nm)
         qw, qx, qy, qz = (U.kolom(r.kp, r.pose, f'{nm}_{k}') for k in ('qw', 'qx', 'qy', 'qz'))
         yaw = PP.yaw_q(qw, qx, qy, qz)
         for a, b in zip(w[:-1], w[1:]):
+            if lk[a] or lk[b]:
+                continue
             d = float(np.linalg.norm(p[b] - p[a]))
             if d > LOMPAT_MAKS and not (PP.tersembunyi(*p[a], yaw[a]) and PP.tersembunyi(*p[b], yaw[b])):
                 pel.append((nm, float(r.ts[b]), 1e3 * d))
@@ -338,7 +398,8 @@ def lompatan_setelah(r: Run, t0, detik=30.0) -> dict:
         per = KV.garis_sabuk(g[len('garis_'):-2])['periode']
         for a, b in zip(w[:-1], w[1:]):
             d = abs(x[b] - x[a])
-            if d > LOMPAT_MAKS and abs(d - per) > 1e-3:
+            # bungkus satu periode sambil bergerak: |dx| = periode - v dt
+            if d > LOMPAT_MAKS and abs(d - per) > KV.V_SABUK * (r.ts[b] - r.ts[a]) + 1e-3:
                 pel.append((g, float(r.ts[b]), 1e3 * d))
     return {'pelanggaran': pel[:10], 'n': len(pel), 'lulus': not pel}
 
@@ -394,17 +455,23 @@ def tumpukan(r: Run) -> list:
     return pel
 
 
-def pemulihan(r: Run) -> dict | None:
-    """Setelah reset terakhir lalu start keduanya: transfer berikutnya selesai <= 60 s."""
+def pemulihan(r: Run, t_norm: float | None = None) -> dict | None:
+    """Setelah reset terakhir lalu start keduanya: transfer berikutnya selesai <= 60 s. Dengan t_norm (K-H8): diukur
+    dari perintah normalisasi terakhir (diterima atau tidak, karena reset/start bisa tidak sah di keadaannya)."""
+    if t_norm is not None:
+        sel = [x['t_naik_letak'] for x in r.ra['transfer'] if x['t_naik_letak'] > t_norm]
+        t_sel = min(sel) if sel else None
+        return {'t_start': t_norm, 't_transfer_berikut': t_sel,
+                'lulus': bool(t_sel is not None and t_sel - t_norm <= SIAP_PULIH)}
     resets = r.perintah('reset')
     if not resets:
         return None
     tr0 = resets[-1]['t']
     sl = next((x['t'] for x in r.perintah('lengan_start') if x['t'] >= tr0), None)
     sk = next((x['t'] for x in r.perintah('konv_start') if x['t'] >= tr0), None)
-    if sl is None or sk is None:
+    if sl is None and sk is None:
         return None
-    t_start = max(sl, sk)
+    t_start = max(t for t in (sl, sk) if t is not None)
     sel = [x['t_naik_letak'] for x in r.ra['transfer'] if x['t_naik_letak'] > t_start]
     t_sel = min(sel) if sel else None
     return {'t_start': t_start, 't_transfer_berikut': t_sel,
@@ -425,7 +492,7 @@ def k_h7(r: Run) -> dict:
     tk = r.transisi('konveyor')
     portal = []
     for i, (t, k) in enumerate(tk):
-        if k in ('ESTOP',):
+        if k in ('ESTOP', 'TAHAN'):
             t_end = tk[i + 1][0] if i + 1 < len(tk) else r.t[-1]
             for tt in np.arange(t + LAMPU_TUNDA + 0.05, t_end, 1.0):
                 for b in KV.sabuk():
@@ -452,13 +519,15 @@ def k_h8(r: Run, proses=8) -> dict:
         lek = [nm for nm in r.kubus if r.lekat(nm)[j]]
         if lek:
             pel_home.append((t, lek))
+    sk = r.st.get('skenario_terjadi') or []
+    t_norm = sk[-1]['t_kontroler'] if sk else None
     rss = [float(x['rss_gz_mb']) for x in csv.DictReader((r.folder / 'rtf.csv').open()) if x['rss_gz_mb']]
     rss = [x for x in rss if math.isfinite(x)]
     out = {'validasi_gagal': int((~aman).sum()), 'celah_link_min_m': float(celah[:, 0].min()),
            'celah_gripper_min_m': float(celah[:, 1].min()), **d_obj, 'kubus_model': len(r.kubus),
            'terpasang_saat_home': pel_home, 'tumpukan': tumpukan(r)[:5], 'kode': r.st['kode'],
            'rss_awal_mb': rss[0] if rss else None, 'rss_akhir_mb': rss[-1] if rss else None,
-           'pemulihan': pemulihan(r), 'referensi': referensi_kontinu(r)}
+           'pemulihan': pemulihan(r, t_norm), 'referensi': referensi_kontinu(r)}
     out['rss_beda_mb'] = (rss[-1] - rss[0]) if rss else None
     out['lulus'] = bool(out['validasi_gagal'] == 0 and out['celah_link_min_m'] >= AM.CELAH
                         and out['celah_gripper_min_m'] >= AM.CELAH and d_obj['objek_sabuk_min_m'] >= AM.CELAH_OBJEK_SABUK
@@ -475,6 +544,13 @@ def analisis(folder: Path, produksi: bool = False) -> dict:
                                                                           'keadaan_akhir', 'peristiwa')},
          'referensi': referensi_kontinu(r), 'K-H2': k_h2(r), 'K-H3': k_h3(r), 'K-H4': k_h4(r), 'K-H5': k_h5(r),
          'K-H6': k_h6(r), 'K-H7': k_h7(r)}
+    # perintah skenario: diterima bila minimal satu subsistem menerimanya (reset menulis satu baris per subsistem)
+    per = {}
+    for x in r.pl:
+        if x['sumber'] == 'skenario':
+            k = (x['t'], x['perintah'])
+            per[k] = per.get(k, False) or x['diterima'] == '1'
+    h['skenario'] = {'semua': len(per), 'diterima': sum(per.values())}
     if produksi:
         h['produksi'] = A.analisis(Path(folder))
         h['produksi'].pop('transfer', None)

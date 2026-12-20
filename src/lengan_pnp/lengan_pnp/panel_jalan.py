@@ -48,6 +48,13 @@ TOPIK_PERINTAH = '/panel/perintah'
 TOPIK_STATUS = '/panel/status'
 BEBAS_DT = P.BEBAS_KELUAR / KV.V_SABUK + 0.1     # pad letak bebas setelah kubus sebelumnya mulai bergerak
 ISIAN = ('tunggu', 'tahan_', 'estop_tahan')        # label segmen isian (tahan menunggu), dibuat ulang saat komit
+# Rem darurat lengan. Bawaan T_REM = 0: rancangan beku (H5): referensi q(t_e) dengan kecepatan/percepatan
+# kuintik, lalu diam 1 ms kemudian. T_REM > 0 (hanya lewat LENGAN_T_REM, H20 ditolak): perlambatan sepanjang jalur
+# dalam T_REM detik, skala waktu sigma = 1 - 10u^3 + 15u^4 - 6u^5, lalu ditahan.
+T_REM = float(os.environ.get('LENGAN_T_REM', '0'))
+DT_REM = 0.005                 # s, jarak titik perlambatan (kontroler menginterpolasi kuintik di antaranya)
+KEDIP = 0.5                    # s, setengah periode kedip tombol E-stop pagar saat ESTOP (H8, visual saja)
+VISUAL_ESTOP = 'estop_jamur'   # visual jamur tombol E-stop (tampilan._estop)
 BATAS_BATAL_LEPAS = 0.04                         # s, pelepasan yang pindah-nya < sekarang + ini dianggap sudah lepas
 
 
@@ -67,11 +74,11 @@ class Spec:
 class Komit:
     spec: Spec
     t0: float
-    rem: tuple | None = None                   # (t_e, q, qd, qdd) bila dipotong rem darurat
+    rem: tuple | None = None                   # (t_e, q_diam, titik [(t, q, qd, qdd)]) bila dipotong rem darurat
 
     @property
     def t1(self) -> float:
-        return self.rem[0] + 0.001 if self.rem else round(self.t0 + self.spec.seg.durasi, 6)
+        return round(self.rem[2][-1][0] + 0.001, 6) if self.rem else round(self.t0 + self.spec.seg.durasi, 6)
 
     @property
     def label(self) -> str:
@@ -97,6 +104,32 @@ class Kubus:
     t_gerak_keluar: float = math.nan
     t_parkir: float = math.nan
     transfer: int = -1
+
+
+def titik_rem(traj, s0: float, t_e: float, durasi: float, t_rem: float = None, dt: float = DT_REM) -> list:
+    """Titik referensi perlambatan sepanjang jalur segmen (rest-to-rest) mulai posisi waktu s0 pada t_e.
+    tau(t) = s0 + T int sigma; qd = q'(tau) sigma; qdd = q''(tau) sigma^2 + q'(tau) sigma'. Bila tau mencapai akhir
+    segmen, q' = q'' = 0 sehingga titik berhenti tepat di q1. Titik terakhir: kecepatan dan percepatan nol."""
+    t_rem = T_REM if t_rem is None else t_rem
+    if t_rem <= 0:
+        q, qd, qdd = traj.sampel(s0)
+        return [(round(t_e, 6), q[0].copy(), qd[0].copy(), qdd[0].copy())]
+    n = max(1, int(round(t_rem / dt)))
+    out = []
+    for i in range(n + 1):
+        u = i / n
+        sig = 1 - 10 * u ** 3 + 15 * u ** 4 - 6 * u ** 5
+        dsig = (-30 * u ** 2 + 60 * u ** 3 - 30 * u ** 4) / t_rem
+        tau = s0 + t_rem * (u - 2.5 * u ** 4 + 3 * u ** 5 - u ** 6)
+        if tau >= durasi:
+            tau, sig, dsig = durasi, 0.0, 0.0
+        q, qd, qdd = traj.sampel(tau)
+        if i == n:
+            sig = dsig = 0.0
+        out.append((round(t_e + i * t_rem / n, 6), q[0].copy(), qd[0] * sig, qdd[0] * sig ** 2 + qd[0] * dsig))
+        if tau >= durasi:
+            break
+    return out
 
 
 # ------------------------------------------------------------------ runner
@@ -133,6 +166,11 @@ class RunnerPanel:
         self.n_lepas = {b: 0 for b, _ in P.LINGKAR.values()}
         self.beku = None                # t_jeda (waktu kontroler) saat konveyor beku
         self.kj_dibaca = 0
+        self.f_kj = None
+        self.exe = None
+        self.lanjut_tunda = False
+        self.kedip_t = None             # waktu kejadian kedip E-stop berikutnya (None = padam)
+        self.kedip_x = 1
         self.kj = []
         self.peristiwa = []
         self.selesai_alasan = None
@@ -161,6 +199,25 @@ class RunnerPanel:
 
     def tambah(self, kej: list):
         self.pp.kirim([e.teks() for e in kej])
+
+    def perbarui_estop(self):
+        """H8: tombol E-stop pagar berkedip (0,5 s) selama subsistem mana pun ESTOP; padam setelah reset."""
+        aktif = PN.ESTOP in (self.pn.lengan, self.pn.konveyor)
+        now = self.now
+        if aktif:
+            if self.kedip_t is None:
+                self.kedip_t, self.kedip_x = ceil_ms(now + MARGIN), 1
+            kirim = []
+            while self.kedip_t <= now + 1.0:
+                kirim.append(P.Kejadian('lampu', 'estop', self.kedip_t + OFF, x=float(self.kedip_x)).teks())
+                self.kedip_t, self.kedip_x = round(self.kedip_t + KEDIP, 6), 1 - self.kedip_x
+            if kirim:
+                self.pp.kirim(kirim)
+        elif self.kedip_t is not None:
+            t = ceil_ms(now + MARGIN)
+            self.pp.kirim([f'batal_pilih lampu estop {t + OFF - 1e-6!r}',
+                           P.Kejadian('lampu', 'estop', t + OFF, x=0.0).teks()])
+            self.kedip_t = None
 
     def perbarui_menara(self, t: float):
         """Lampu menara: batalkan kejadian lampu sejak t, kirim warna keadaan sekarang pada t, lalu warna setiap
@@ -207,6 +264,8 @@ class RunnerPanel:
         pass
 
     def _lengan_lanjut(self):
+        if self.pn.lengan == PN.JALAN:
+            self.henti = False           # Start dari TAHAN membatalkan niat berhenti sebelum ESTOP (uji acak 3037)
         self.lanjut_rem()
 
     # konveyor
@@ -232,7 +291,7 @@ class RunnerPanel:
         d = round(t_l - self.beku, 6)
         self.pp.kirim([f'lanjut {t_l + OFF!r}'])
         for kb in self.kubus.values():
-            for nm in ('t_pindah', 't_siap', 't_gerak_keluar', 't_parkir', 't_ada'):
+            for nm in ('t_pindah', 't_siap', 't_gerak_keluar', 't_parkir'):
                 v = getattr(kb, nm)
                 if math.isfinite(v) and v > self.beku - 1e-9:
                     setattr(kb, nm, round(v + d, 6))
@@ -257,9 +316,9 @@ class RunnerPanel:
         titik = [T.Titik(0.0, self.komit[i0].spec.seg.q0.copy(), z, z)]
         for c in self.komit[i0:]:
             if c.rem:
-                t_e, q, qd, qdd = c.rem
-                titik.append(T.Titik(round(t_e - base, 6), q.copy(), qd.copy(), qdd.copy()))
-                titik.append(T.Titik(round(t_e + 0.001 - base, 6), q.copy(), z, z))
+                for t_i, q, qd, qdd in c.rem[2]:
+                    titik.append(T.Titik(round(t_i - base, 6), q.copy(), qd.copy(), qdd.copy()))
+                titik.append(T.Titik(round(c.t1 - base, 6), c.rem[1].copy(), z, z))
             else:
                 titik.append(T.Titik(round(c.t1 - base, 6), c.spec.seg.q1.copy(), z, z))
         self.rek.kirim(T.Trajektori(titik), base)
@@ -490,29 +549,58 @@ class RunnerPanel:
             self.komit = self.komit[:j + 1]
             s = round(t_e - c.t0, 6)
             if c.spec.seg.jenis == 'gerak' and s > 0:
-                q, qd, qdd = c.spec.seg.trajektori().sampel(s)
-                c.rem = (t_e, q[0], qd[0], qdd[0])
+                titik = titik_rem(c.spec.seg.trajektori(), s, t_e, c.spec.seg.durasi)
+                c.rem = (t_e, titik[-1][1].copy(), titik)
             else:                                        # tahan, atau tepat di awal gerak: diam
-                c.rem = (t_e, c.spec.seg.q0.copy(), np.zeros(3), np.zeros(3))
+                q0 = c.spec.seg.q0.copy()
+                c.rem = (t_e, q0, [(t_e, q0, np.zeros(3), np.zeros(3))])
             terpotong = None if c.label.startswith(ISIAN) else c
         self.kirim_traj()
-        self.rem_aktif = {'t_e': t_e, 'terpotong': terpotong, 'sisa': sisa, 'jembatan': None,
+        self.lanjut_tunda = False
+        self.rem_aktif = {'t_e': t_e, 'terpotong': terpotong, 'sisa': sisa, 'jembatan': None, 'fut': None,
                           'q': self.q_ujung.copy()}
         # transfer: waktu yang dipengaruhi rem dihitung ulang saat lanjut
         self.peristiwa.append(f'ESTOP lengan t_e={t_e:.3f}' + (f' di {terpotong.label}' if terpotong else ''))
-        # jembatan diperiksa sekarang (selama lengan ditahan)
+        # jembatan diperiksa sekarang (selama lengan ditahan) di proses terpisah agar siklus runner tidak tertahan
         if terpotong is not None and terpotong.spec.seg.jenis == 'gerak':
             sg = terpotong.spec.seg
             jb = AM.Segmen(self.rem_aktif['q'].copy(), sg.q1.copy(), sg.durasi, 'gerak', sg.label, sg.bawa)
-            h = self.pm(jb, self.rel_bawa(terpotong.spec.k) if sg.bawa else None)
-            self.rem_aktif['jembatan'] = jb if h.aman else False
-            if not h.aman:
-                self.peristiwa.append(f'jembatan tidak aman: {h.pelanggaran[:2]}')
+            self.rem_aktif['jb'] = jb
+            self.rem_aktif['fut'] = self.pelaksana().submit(
+                AM.periksa, jb, self.pm.beban, self.rel_bawa(terpotong.spec.k) if sg.bawa else None)
+
+    def pelaksana(self):
+        if self.exe is None:
+            import concurrent.futures as CF
+            import multiprocessing as mp
+            self.exe = CF.ProcessPoolExecutor(1, mp_context=mp.get_context('spawn'))
+        return self.exe
+
+    def jembatan_siap(self) -> bool:
+        """Hasil pemeriksaan jembatan sudah ada (atau tidak diperlukan)."""
+        r = self.rem_aktif
+        if r is None or r['fut'] is None:
+            return True
+        if not r['fut'].done():
+            return False
+        h = r['fut'].result()
+        r['fut'] = None
+        r['jembatan'] = r['jb'] if h.aman else False
+        if not h.aman:
+            self.peristiwa.append(f'jembatan tidak aman: {h.pelanggaran[:2]}')
+        return True
 
     def lanjut_rem(self):
         r = self.rem_aktif
         if r is None:
             return
+        if not self.jembatan_siap():
+            # lanjut ditunda sampai pemeriksaan selesai (lengan tetap ditahan; lihat H21)
+            if not self.lanjut_tunda:
+                self.catat('runner', teks='lanjut menunggu pemeriksaan jembatan')
+            self.lanjut_tunda = True
+            return
+        self.lanjut_tunda = False
         if r['jembatan'] is False:
             self.catat('runner', teks='lanjut ditolak: jembatan tidak aman')
             return
@@ -535,7 +623,7 @@ class RunnerPanel:
             self.selaraskan_posisi(specs[-1].seg.label)
         else:
             self.kirim_traj()
-            if self.posisi == 'pulang' and not self.terjadwal('tiba_home'):
+            if self.posisi == 'pulang' and not self.terjadwal('tiba_home') and (self.henti or self.batas_tercapai()):
                 self.jadwal('lengan', 'tiba_home', max(self.t_ujung, self.now))
         self.peristiwa.append(f'lanjut dari titik beku t={t0:.3f}')
 
@@ -567,7 +655,11 @@ class RunnerPanel:
             self.posisi = 'atas_letak'
         elif label == 'ke_home':
             self.posisi = 'pulang'
-            self.jadwal('lengan', 'tiba_home', self.t_ujung)
+            if self.henti or self.batas_tercapai():
+                self.jadwal('lengan', 'tiba_home', self.t_ujung)
+
+    def batas_tercapai(self) -> bool:
+        return self.n_maks is not None and self.k >= self.n_maks
 
     def rel_bawa(self, k):
         b_in = KV.siklus(k)[0]
@@ -641,6 +733,8 @@ class RunnerPanel:
                 continue
             kb = self.kubus[self.kolam[L][0]]
             t_r = max(self.t_kosong[b], self.t_lepas_akhir[b] + P.JEDA_MIN, kb.t_ada, KV.T_SABUK_AWAL - OFF)
+            if not math.isfinite(t_r):
+                continue                                 # sabuk belum kosong (kubus belum terangkat penuh)
             t_r = ceil_ms(max(t_r, now + MARGIN))
             if now < t_r - LA:
                 continue
@@ -654,6 +748,8 @@ class RunnerPanel:
                 tr = self.transfer.get(kb.transfer, {})
                 t_nl = tr.get('t_naik_letak', math.inf)
                 if tr and not self.naik_letak_terkomit(kb.transfer):
+                    continue
+                if not math.isfinite(t_nl):
                     continue
                 t_g = ceil_ms(max(t_nl, now + MARGIN))
                 if now < t_g - LA:
@@ -727,13 +823,21 @@ class RunnerPanel:
 
     # -------------------------------------------------------------- berkas kejadian plugin
     def baca_kejadian(self, f_kj: Path):
-        if not f_kj.exists():
-            return
-        baris = f_kj.read_text().splitlines()
-        for b in baris[1 + self.kj_dibaca:]:
-            v = b.split(',')
-            if len(v) < 6:
+        """Baris baru berkas kejadian plugin (dibaca bertahap; baris belum lengkap ditunda)."""
+        if self.f_kj is None:
+            if not f_kj.exists():
+                return
+            self.f_kj = f_kj.open()
+            self.f_kj.readline()                         # kepala
+        while True:
+            pos = self.f_kj.tell()
+            b = self.f_kj.readline()
+            if not b or not b.endswith('\n'):
+                self.f_kj.seek(pos)
                 break
+            v = b.rstrip('\n').split(',')
+            if len(v) < 6:
+                continue
             self.kj_dibaca += 1
             try:
                 x = (v[0], v[1], float(v[2]), v[5] == '1', float(v[3]))
@@ -874,6 +978,17 @@ class Skenario:
             c = next((c for c in rn.komit if c.label == e['fase'] and not c.rem), None)
             if c is not None:
                 ok = now >= c.t0 + e.get('frac', 0.0) * (c.t1 - c.t0) - MARGIN
+        elif e.get('kondisi') == 'putar_aktif':
+            ok = any(kb.status == 'masuk' and not kb.putar_selesai and kb.t_siap - P.T_ENDAP - 0.9 <= now
+                     <= kb.t_siap - P.T_ENDAP - 0.6 for kb in rn.kubus.values()) and rn.beku is None
+        elif e.get('kondisi') == 'dua_sabuk':
+            # kubus bergerak di sabuk masuk dan di sabuk keluar pada saat yang sama (K-H5)
+            ks = rn.kubus.values()
+            masuk = any(kb.status == 'masuk' and kb.t_pindah + 0.1 <= now <= kb.t_siap - P.T_ENDAP - 1.6
+                        for kb in ks)
+            keluar = any(kb.status == 'keluar' and kb.t_gerak_keluar + 0.1 <= now <= kb.t_gerak_keluar + 11.2
+                         for kb in ks)
+            ok = masuk and keluar and rn.beku is None
         elif 'saat' in e:
             if self.t_saat is None and all(getattr(rn.pn, k) == v for k, v in e['saat'].items()):
                 self.t_saat = now
@@ -1003,6 +1118,7 @@ def jalankan(a) -> int:
     sdf = PJ.sdf_produksi(r0, folder, nama_run, visual=KV.visual_konveyor(terus=True))
     sdf = sdf.replace('<pose_setiap>', f'<berkas_visual>{folder / (nama_run + "_visual.csv")}</berkas_visual>'
                       '<pose_setiap>', 1)
+    sdf = sdf.replace('<sel_aktif>', f'<sel_aktif><estop>{VISUAL_ESTOP}</estop>', 1)      # H8
     ft.write_text(sdf)
     fp = folder / 'param_kontroler.yaml'
     fp.write_text(yaml.safe_dump({J.NAMA_KONTROLER: {'ros__parameters': MI.param_kontroler(kontroler)}}))
@@ -1037,7 +1153,7 @@ def jalankan(a) -> int:
                    'alasan'])
     f_st = open(folder / 'status_panel.jsonl', 'w')
     status = {'kode': 0, 'peristiwa': [], 'coba_ulang': {}, 'gagal_ambil': [], 'gagal_letak': [], 'potong': None,
-              'terlambat': []}
+              'terlambat': [], 't_rem': T_REM}
     rn = None
     try:
         kanal = KanalPanel()
@@ -1089,8 +1205,11 @@ def jalankan(a) -> int:
                     rn.perintah(p, 'skenario')
             rn.baca_kejadian(f_kj)
             rn.proses_internal()
+            rn.perbarui_estop()
             rn.perbarui_kosong()
             rn.rencanakan_konveyor()
+            if rn.lanjut_tunda and rn.jembatan_siap() and rn.pn.lengan == PN.JALAN:
+                rn.lanjut_rem()
             rn.rencanakan_lengan()
             rn.periksa_transfer_selesai(w_sik, lambda: rtf_info['rtf'])
             f_sik.flush()
@@ -1131,6 +1250,8 @@ def jalankan(a) -> int:
             if skenario is not None:
                 status['skenario_terjadi'] = skenario.terjadi
             rn.simpan()
+            if rn.exe is not None:
+                rn.exe.shutdown(wait=False, cancel_futures=True)
             info['n'] = len(rn.transfer_selesai)
             (folder / 'rencana.json').write_text(json.dumps(J.ke_json(info), indent=1))
         rek.tutup()
