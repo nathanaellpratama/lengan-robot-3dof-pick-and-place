@@ -127,12 +127,19 @@ def visual_meja(objek_xy, tujuan_xy) -> str:
 
 
 # ------------------------------------------------------------------ peluncur Gazebo
-def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true', kamera: str = ''):
-    """Pengganti jalankan.Gazebo: pnp.launch.py dengan potongan world G2 (objek ada sejak t = 0)."""
+def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true', kamera: str = '', panel_gui: bool = False,
+                 partisi: str | None = None):
+    """Pengganti jalankan.Gazebo: pnp.launch.py dengan potongan world G2 (objek ada sejak t = 0).
+    panel_gui / partisi hanya dipakai mode panel (HMI): plugin GUI panel dimuat, GZ_PARTITION sama dengan runner
+    (string kosong = tanpa GZ_PARTITION, seperti shell pengguna)."""
 
     class GazeboG2:
         def __init__(self, params_yaml, log, gui=False, beban=0.0):
             env = dict(os.environ, GZ_PARTITION=f'tahap7_{os.getpid()}_{time.time_ns()}')
+            if partisi is not None:
+                env.pop('GZ_PARTITION', None)
+                if partisi:
+                    env['GZ_PARTITION'] = partisi
             self.f = open(log, 'w')
             arg = ['gui:=' + str(gui).lower(), f'params_kontroler:={params_yaml}', f'massa_beban:={beban}',
                    f'gripper:={gripper}', 'meja:=false', 'objek:=false', f'tambahan:={tambahan}']
@@ -140,6 +147,8 @@ def kelas_gazebo(tambahan: Path, foto: str = '', gripper: str = 'true', kamera: 
                 arg.append(f'foto:={foto}')
             if kamera:
                 arg.append(f'kamera:={kamera}')
+            if panel_gui and gui:
+                arg.append('panel:=true')
             self.p = subprocess.Popen(['ros2', 'launch', 'lengan_pnp', 'pnp.launch.py', *arg],
                                       stdout=self.f, stderr=subprocess.STDOUT, env=env,
                                       start_new_session=True)

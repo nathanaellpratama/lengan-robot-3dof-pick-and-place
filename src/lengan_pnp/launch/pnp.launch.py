@@ -28,7 +28,7 @@ import tempfile
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable,
                             RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -85,12 +85,20 @@ def sensor_kamera(folder: str, pose: str) -> str:
             f'<always_on>1</always_on><update_rate>2</update_rate></sensor></link></model>')
 
 
-def tulis_world(foto: str, tambahan: str = '', kamera: str = '') -> str:
+# Mode panel HMI (docs/hmi_rancangan.md bagian 6): plugin gz-gui PanelKontrol di dock kanan, hanya panel:=true
+PANEL_GUI = ('\n<plugin filename="PanelKontrol" name="Panel kontrol"><gz-gui><title>Panel kontrol</title>'
+             '<property type="string" key="state">docked</property>'
+             '<property type="double" key="width">300</property></gz-gui></plugin>\n')
+
+
+def tulis_world(foto: str, tambahan: str = '', kamera: str = '', panel: bool = False) -> str:
     """World tahap 7 ditulis saat launch (pose kamera bergantung skala). Fisika = lengan.sdf tahap 3."""
     dasar = open(os.path.join(get_package_share_directory('lengan_gazebo'), 'worlds', 'lengan.sdf')).read()
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
+    if panel:
+        gui = gui.rstrip() + PANEL_GUI
     pose = TL.pose_kamera(*TL.kamera_dari_teks(kamera))     # nama atau 'x,y,z,x,y,z' (skala 1)
     ekstra = (sensor_kamera(foto, pose) if foto else '') + (open(tambahan).read() if tambahan else '')
     teks = TL.sdf_world(dasar, gui, pose, ekstra)
@@ -114,11 +122,18 @@ def buat_rviz(context):
 
 def buat_gazebo(context):
     foto = LaunchConfiguration('foto').perform(context)
+    panel = LaunchConfiguration('panel').perform(context) == 'true'
     world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context),
-                        LaunchConfiguration('kamera').perform(context))
+                        LaunchConfiguration('kamera').perform(context), panel)
     gui = LaunchConfiguration('gui').perform(context) == 'true'
     gz_args = ('' if gui else '-s ') + ('--headless-rendering ' if foto and not gui else '') + '-v 2 ' + world
-    return [IncludeLaunchDescription(
+    awal = []
+    if panel:
+        from ament_index_python.packages import get_package_prefix
+        lib = os.path.join(get_package_prefix('lengan_panel'), 'lib', 'lengan_panel')
+        lama = os.environ.get('GZ_GUI_PLUGIN_PATH', '')
+        awal.append(SetEnvironmentVariable('GZ_GUI_PLUGIN_PATH', lib + (os.pathsep + lama if lama else '')))
+    return awal + [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
             get_package_share_directory('ros_gz_sim'), 'launch', 'gz_sim.launch.py')),
         launch_arguments={'gz_args': gz_args, 'on_exit_shutdown': 'true'}.items())]
@@ -154,6 +169,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
+        DeclareLaunchArgument('panel', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='false'),
         DeclareLaunchArgument('gripper', default_value='true'),
         DeclareLaunchArgument('objek', default_value='true'),
