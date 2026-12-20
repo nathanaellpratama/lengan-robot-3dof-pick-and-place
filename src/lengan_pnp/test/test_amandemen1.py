@@ -1,6 +1,7 @@
 """Amandemen 1 mode panel (K-H10, K-H11): jembatan/jalur batal analitik, audit berpotongan = AM.periksa, rute pulang."""
 from types import SimpleNamespace
 
+import math
 import numpy as np
 import pytest
 
@@ -116,3 +117,21 @@ def test_jembatan_jerk_tidak_melebihi_induk(lab, frac):
     assert (60 * d1 / jb.durasi ** 3 <= PJN.F_JERK * 60 * d0 / induk.durasi ** 3 + 1e-9).all()
     assert (1.875 * d1 / jb.durasi <= 1.875 * d0 / induk.durasi + 1e-9).all()
     assert rn.aman_analitik(jb)
+
+
+@pytest.mark.parametrize('frac', [0.3, 0.5, 0.7])
+def test_rem_jalur_terkecil(frac):
+    """H40: T perlambatan dicari dari batas bawah (naik 10 %), tetap <= 0,9 R4 dan tidak lebih lama dari cara lama."""
+    rn = _runner()
+    b_in = KV.siklus(0)[0]
+    sg = AM.gerak(AM.q_stasiun(b_in, True), AM.q_stasiun(b_in, False), label='turun_ambil_0')
+    c = PJN.Komit(PJN.Spec(sg, 0), 10.0)
+    s0 = round(frac * sg.durasi, 3)
+    titik = rn.rem_jalur(c, s0, 10.0 + s0)
+    t_r = titik[-1][0] - (10.0 + s0)
+    lim = 0.9 * AM.batas_percepatan()
+    assert (np.max([np.abs(x[3]) for x in titik], axis=0) <= lim + 1e-12).all()
+    # tidak lebih lama dari tebakan awal lama (puncak qd·sigma' <= 0,5 R4) yang selalu lolos tanpa pencarian
+    _, qd, _ = sg.trajektori().sampel(s0)
+    t_lama = max(0.2, float((PJN.V_PUNCAK * np.abs(qd[0]) / (0.5 * AM.batas_percepatan())).max()))
+    assert t_r <= t_lama + PJN.DT_REM

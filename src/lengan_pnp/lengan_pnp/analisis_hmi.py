@@ -367,9 +367,10 @@ GESER_KUBUS = 1e-3      # m
 YAW_KUBUS = 0.1         # derajat
 
 
-def _yaw(r: Run, nm, j):
-    w, x, y, z = (float(U.kolom(r.kp, r.pose, f'{nm}_q{c}')[j]) for c in 'wxyz')
-    return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+def _yaw(r: Run, nm, j0, j1) -> np.ndarray:
+    """yaw kubus (derajat) pada baris pose j0..j1."""
+    w, x, y, z = (U.kolom(r.kp, r.pose, f'{nm}_q{c}')[j0:j1 + 1] for c in 'wxyz')
+    return np.degrees(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
 def k_h10(r: Run, transfer: list) -> list:
@@ -396,6 +397,9 @@ def k_h10(r: Run, transfer: list) -> list:
             k = int(b['perintah'].split()[2]) if b else None
             item['k'] = k
             item['fase'] = b['perintah'].split(' dari ')[1].split()[0] if b else None
+            sb = next((x for x in r.ra['segmen'] if x['label'] == f'batal_{k}' and x.get('t0') is not None
+                       and x['t0'] >= tc - 1e-6), None)
+            item['t_balik_s'] = None if sb is None else float(sb['t0'] - tc)   # mulai segmen mundur/pulang
             t1 = th if th is not None else r.t[-1]
             sel = np.where((r.t >= tc) & (r.t <= t1))[0][::10]
             c = A._celah_potong(r.q[sel]) if len(sel) else np.full((1, 2), np.inf)
@@ -416,8 +420,17 @@ def k_h10(r: Run, transfer: list) -> list:
                         kubus_st = nm
                         j2 = r.i_pose(st['t']) if st else len(r.ts) - 1
                         geser = float(np.linalg.norm(pp[j0:j2 + 1] - pp[j0], axis=1).max())
-                        y0 = _yaw(r, nm, j0)
-                        dyaw = max(abs((_yaw(r, nm, j) - y0 + 180) % 360 - 180) for j in range(j0, j2 + 1, 10))
+                        yw = _yaw(r, nm, j0, j2)
+                        dyaw = float(np.abs((yw - yw[0] + 180) % 360 - 180).max())
+                        # informasi (bukan syarat beku): jarak titik gripper ke kubus di stasiun pada [t_cmd, tiba]
+                        from lengan_pnp import gripper as GR
+                        from lengan_pnp import uji_7a as U7A
+                        c0 = pp[j0]
+                        R = np.array([[math.cos(math.radians(yw[0])), -math.sin(math.radians(yw[0])), 0],
+                                      [math.sin(math.radians(yw[0])), math.cos(math.radians(yw[0])), 0], [0, 0, 1]])
+                        item['jarak_gripper_kubus_min_m'] = float(min(
+                            U7A.jarak_kotak(GR.titik_gripper_world(r.q[i], AM._p(0.006)), c0, R,
+                                            np.full(3, MI.A / 2)).min() for i in sel))
             item.update({'kubus_stasiun': kubus_st, 'geser_kubus_mm': None if geser is None else 1e3 * geser,
                          'yaw_kubus_deg': dyaw})
             # misi diulang: transfer pertama yang mulai setelah Start berikutnya

@@ -456,14 +456,15 @@ class RunnerPanel:
         traj = c.spec.seg.trajektori()
         _, qd, _ = traj.sampel(s0)
         a_lim = AM.batas_percepatan()
-        t_r = max(0.2, float((V_PUNCAK * np.abs(qd[0]) / (0.5 * a_lim)).max()))
+        # mulai dari batas bawah (suku qd·sigma' saja, puncak 1,875 |qd| / T <= 0,9 R4), naik 10 % sampai lolos (H40)
+        t_r = max(0.2, float((V_PUNCAK * np.abs(qd[0]) / (0.9 * a_lim)).max()))
         titik = []
-        for _ in range(10):
+        for _ in range(40):
             t_r = math.ceil(round(t_r / DT_REM, 6)) * DT_REM
             titik = titik_rem(traj, s0, t_c, c.spec.seg.durasi, t_rem=t_r)
             if (np.max([np.abs(x[3]) for x in titik], axis=0) <= 0.9 * a_lim).all():
                 break
-            t_r *= 1.5
+            t_r *= 1.1
         return titik
 
     def node_garis(self, lab: str, k: int, q_s):
