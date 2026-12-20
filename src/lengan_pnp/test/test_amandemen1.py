@@ -20,9 +20,14 @@ def _runner():
                          lambda d: None, SimpleNamespace(writerow=lambda x: None), None)
     rekam = PJN._Rekam()
     P.periksa_rencana(P.buat(4, massa), pemeriksa=rekam)
-    rn.garis = [(sg.q0.copy(), sg.q1.copy(), bool(sg.bawa)) for sg, _ in rekam.daftar if sg.jenis == 'gerak']
-    rn.garis += [(AM.gerak(AM.q_stasiun(b, True), S.HOME).q0, S.HOME.copy(), False) for b in KV.sabuk()]
-    rn.garis += [(S.HOME.copy(), AM.q_stasiun(b, True), False) for b, _ in P.LINGKAR.values()]
+    rn.garis = [(sg.q0.copy(), sg.q1.copy(), bool(sg.bawa), sg.durasi) for sg, _ in rekam.daftar
+                if sg.jenis == 'gerak']
+    for b in KV.sabuk():
+        sg = AM.gerak(AM.q_stasiun(b, True), S.HOME)
+        rn.garis.append((sg.q0, sg.q1, False, sg.durasi))
+    for b, _ in P.LINGKAR.values():
+        sg = AM.gerak(S.HOME, AM.q_stasiun(b, True))
+        rn.garis.append((sg.q0, sg.q1, False, sg.durasi))
     return rn
 
 
@@ -94,3 +99,20 @@ def test_rem_jalur_percepatan(frac):
     assert np.abs(titik[-1][2]).max() == 0.0
     a0, b0 = sg.q0, sg.q1
     assert all(PJN.pada_garis(x[1], a0, b0) is not None for x in titik)
+
+
+@pytest.mark.parametrize('frac', [0.1, 0.5, 0.9, 0.99])
+@pytest.mark.parametrize('lab', ['dari_home', 'naik_ambil', 'ayun'])
+def test_jembatan_jerk_tidak_melebihi_induk(lab, frac):
+    """H38: jembatan dari titik beku pada garis segmen produksi: jerk puncak <= induk, kecepatan/percepatan <= induk."""
+    rn = _runner()
+    b_in, b_out = KV.siklus(0)
+    induk = {'dari_home': AM.gerak(S.HOME, AM.q_stasiun(b_in, True)),
+             'naik_ambil': AM.gerak(AM.q_stasiun(b_in, False), AM.q_stasiun(b_in, True), bawa=True),
+             'ayun': AM.gerak(AM.q_stasiun(b_in, True), AM.q_stasiun(b_out, True), bawa=True)}[lab]
+    q, _, _ = induk.trajektori().sampel(frac * induk.durasi)
+    jb = rn.segmen_sub(q[0], induk.q1, lab, induk.bawa)
+    d0, d1 = np.abs(induk.q1 - induk.q0), np.abs(jb.q1 - jb.q0)
+    assert (60 * d1 / jb.durasi ** 3 <= 60 * d0 / induk.durasi ** 3 + 1e-9).all()
+    assert (1.875 * d1 / jb.durasi <= 1.875 * d0 / induk.durasi + 1e-9).all()
+    assert rn.aman_analitik(jb)

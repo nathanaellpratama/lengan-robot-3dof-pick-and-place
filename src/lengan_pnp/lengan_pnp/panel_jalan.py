@@ -275,7 +275,7 @@ class RunnerPanel:
         self.peristiwa = []
         self.selesai_alasan = None
         self.t_home_akhir = None
-        self.garis: list = []               # (q0, q1, bawa) segmen yang diperiksa sebelum run (amandemen 1)
+        self.garis: list = []               # (q0, q1, bawa, durasi) segmen diperiksa sebelum run (amandemen 1)
         self.audit: list = []               # dict: label, t0, t1, futures, hasil
         self.node_batal = None              # node tujuan segmen batal_k yang sedang berjalan
         self.n_audit_gagal = 0
@@ -485,7 +485,7 @@ class RunnerPanel:
         node = self.node_garis(lab, k, q_s)
         specs = []
         if np.abs(q_s - node).max() > 1e-9:
-            sg = segmen_garis(q_s, node, f'batal_{k}')
+            sg = self.segmen_sub(q_s, node, f'batal_{k}')
             if not self.aman_analitik(sg):
                 return self.rute_cadangan(q_s, k, f'{lab}: batal tidak analitik')
             specs.append(Spec(sg, -1))
@@ -829,7 +829,7 @@ class RunnerPanel:
         # segmen produksi) jembatan menunggu pemeriksaan penuh seperti H21.
         if terpotong is not None and terpotong.spec.seg.jenis == 'gerak':
             sg = terpotong.spec.seg
-            jb = segmen_garis(self.rem_aktif['q'], sg.q1, sg.label, sg.bawa)
+            jb = self.segmen_sub(self.rem_aktif['q'], sg.q1, sg.label, sg.bawa)
             self.rem_aktif['jb'] = jb
             if self.aman_analitik(jb):
                 self.rem_aktif['jembatan'] = jb
@@ -856,10 +856,25 @@ class RunnerPanel:
     # -------------------------------------------------------------- keamanan analitik + audit (amandemen 1)
     def sub_jalur(self, q0, q1, bawa: bool) -> bool:
         """q0 dan q1 pada ruas garis segmen yang diperiksa sebelum run (bawa: diperiksa dengan objek)."""
-        for a, b, bw in self.garis:
+        return self.garis_induk(q0, q1, bawa) is not None
+
+    def garis_induk(self, q0, q1, bawa: bool):
+        """(a, b, durasi) segmen teruji yang ruas garisnya memuat q0 dan q1, atau None."""
+        for a, b, bw, d in self.garis:
             if (bw or not bawa) and pada_garis(q0, a, b) is not None and pada_garis(q1, a, b) is not None:
-                return True
-        return False
+                return a, b, d
+        return None
+
+    def segmen_sub(self, q0, q1, label: str, bawa: bool = False) -> AM.Segmen:
+        """segmen_garis + batas jerk (H38): puncak jerk kuintik 60 |dq| / D^3 tidak melebihi segmen teruji induknya,
+        D >= D_induk (|dq| / |dq_induk|)^(1/3). Awal gerak dari diam sama dengan segmen induk dari diam."""
+        sg = segmen_garis(q0, q1, label, bawa)
+        g = self.garis_induk(q0, q1, bawa)
+        if g is None:
+            return sg
+        a, b, d0 = g
+        r = float(np.abs(sg.q1 - sg.q0).max() / max(float(np.abs(b - a).max()), 1e-12))
+        return AM.Segmen(sg.q0, sg.q1, ceil_ms(max(sg.durasi, d0 * r ** (1.0 / 3.0))), 'gerak', label, bawa)
 
     def aman_analitik(self, seg: AM.Segmen) -> bool:
         """Sub-jalur garis teruji + puncak kecepatan <= V_MAKS + puncak percepatan <= R4."""
@@ -942,7 +957,7 @@ class RunnerPanel:
         if c is None and specs and specs[0].seg.jenis == 'gerak' \
                 and np.abs(specs[0].seg.q0 - self.q_ujung).max() > 1e-9:
             sg = specs[0].seg
-            jb = segmen_garis(self.q_ujung, sg.q1, sg.label, sg.bawa)
+            jb = self.segmen_sub(self.q_ujung, sg.q1, sg.label, sg.bawa)
             if not self.aman_analitik(jb):
                 self.catat('runner', teks=f'lanjut ditolak: {sg.label} dari titik beku tidak analitik')
                 self.rem_aktif = r
@@ -1507,8 +1522,9 @@ def jalankan(a) -> int:
         perintah = PJ.Perintah(folder / f'{nama_run}_perintah.txt')
         rn = RunnerPanel(a, folder, perintah, rek, kirim_status, w_pl, n_maks)
         # garis teruji (amandemen 1): semua segmen gerak yang diperiksa aman sebelum run
-        rn.garis = [(sg.q0.copy(), sg.q1.copy(), bool(sg.bawa)) for sg, _ in rekam.daftar if sg.jenis == 'gerak']
-        rn.garis += [(sg.q0.copy(), sg.q1.copy(), False) for sg in ekstra]
+        rn.garis = [(sg.q0.copy(), sg.q1.copy(), bool(sg.bawa), sg.durasi) for sg, _ in rekam.daftar
+                    if sg.jenis == 'gerak']
+        rn.garis += [(sg.q0.copy(), sg.q1.copy(), False, sg.durasi) for sg in ekstra]
         rn.hangatkan()
         if not PJ.rek_tunggu(rek, lambda: rek.t >= 0, 180):
             raise RuntimeError('kontroler tidak aktif dalam 180 s')

@@ -173,7 +173,7 @@ def _lonjakan(r: Run, t0: float, t1: float) -> dict:
             'dtau': [float(x) for x in dtau]}
 
 
-def _dtau_v2(r: Run, t_gripper: np.ndarray, jendela: list) -> tuple:
+def _dtau_v2(r: Run, t_gripper: np.ndarray, jendela: list, sebelum: float = 0.1, sesudah: float = 0.1) -> tuple:
     """Versi 2 (H33): |dtau| per langkah 1 ms di luar +-0,1 s kejadian lekat/lepas. Acuan = seluruh run di luar
     jendela rem/lanjut [t_estop, t_lanjut + 2 s]; nilai per jendela lanjut dihitung pada jendela itu."""
     ok = np.diff(r.t) <= 0.0015
@@ -181,7 +181,7 @@ def _dtau_v2(r: Run, t_gripper: np.ndarray, jendela: list) -> tuple:
     tt = r.t[1:]
     jauh = np.ones(len(tt), bool)
     for tg in t_gripper:
-        jauh &= ~((tt >= tg - 0.1) & (tt <= tg + 0.1))
+        jauh &= ~((tt >= tg - sebelum) & (tt <= tg + sesudah))
     luar = np.ones(len(tt), bool)
     for a, b in jendela:
         luar &= ~((tt >= a - 0.01) & (tt <= b))
@@ -205,6 +205,7 @@ def k_h11(r: Run) -> list:
                 and x['dari'] == 'TAHAN']
     jendela = [(e['t'], next((t for t in lanjut_l if t > e['t']), r.t[-1]) + 2.0) for e in est]
     acuan_v2, dtau_v2 = _dtau_v2(r, t_grip, jendela)
+    acuan_v3, dtau_v3 = _dtau_v2(r, t_grip, jendela, 0.1, 1.0)     # H37: transien beban sampai 1 s
     terjadi = r.st.get('skenario_terjadi') or []
     log_runner = [x for x in r.pl if x['sumber'] == 'runner']
     for x in r.pl:
@@ -259,7 +260,11 @@ def k_h11(r: Run) -> list:
         v2 = dtau_v2(tc, tc + 2.0)
         item['dtau_v2'] = [float(a) for a in v2]
         item['dtau_acuan_v2'] = [float(a) for a in acuan_v2]
-        item['torsi_ok'] = bool(all(a <= b + 1e-12 for a, b in zip(v2, acuan_v2)))
+        item['torsi_ok_v2'] = bool(all(a <= b + 1e-12 for a, b in zip(v2, acuan_v2)))
+        v3 = dtau_v3(tc, tc + 2.0)
+        item['dtau_v3'] = [float(a) for a in v3]
+        item['dtau_acuan_v3'] = [float(a) for a in acuan_v3]
+        item['torsi_ok'] = bool(all(a <= b + 1e-12 for a, b in zip(v3, acuan_v3)))
         item['dinilai'] = bool(jenis == 'lengan_tahan' and fase and not fase.startswith('diam_'))
         item['lulus'] = (bool(math.isfinite(js) and js <= JEDA_MAKS and item['lompat_ok'] and item['torsi_ok'])
                          if item['dinilai'] else None)
