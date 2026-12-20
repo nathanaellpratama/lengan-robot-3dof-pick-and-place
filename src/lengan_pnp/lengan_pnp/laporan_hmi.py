@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 KONTROLER = ('fuzzy', 'pid_nominal', 'pid_tinggi')
+HASIL = Path('hasil/skala4/panel')
 
 
 def muat(folder: Path, label: str) -> dict | None:
@@ -35,7 +36,12 @@ def tabel_kh2(h_semua: dict, awalan: str) -> list[str]:
         h = h_semua.get(f'{awalan}rem_{c}')
         if h is None:
             continue
-        for x in h['K-H2']:
+        # fase dari skenario (analisis tidak mengenali segmen rem varian H20)
+        st = json.loads((HASIL / f'{awalan}rem_{c}' / 'status.json').read_text())
+        fase = [e.get('fase') for e in st.get('skenario_terjadi', []) if e['perintah'] == 'lengan_estop']
+        for i, x in enumerate(h['K-H2']):
+            if not x['segmen'] and i < len(fase):
+                x['segmen'] = f'({fase[i]})'
             n += 1
             n_l += bool(x['lulus'])
             out.append(f"| {c} | {x['segmen'] or '—'} | {x['t_cmd']:.2f} | {x['qd_maks_setelah_05s']:.4f} | "
@@ -53,7 +59,9 @@ def tabel_produksi(h: dict) -> str:
     if not p:
         return '—'
     ws = p.get('waktu_siklus_s') or {}
-    return (f"b {ya(p['b']['lulus'])}, c {ya(p['c']['lulus'])}, d {ya(p['d']['lulus'])}, K6 {ya(p['K6']['lulus'])}, "
+    ef = (f", e {ya(p['e']['lulus'])} (rasio {f(p['e'].get('rasio'))}), f {ya(p['f']['lulus'])}"
+          if p['e'].get('rasio') is not None else ', e/f tidak berlaku (run pendek, H28)')
+    return (f"b {ya(p['b']['lulus'])}, c {ya(p['c']['lulus'])}, d {ya(p['d']['lulus'])}{ef}, K6 {ya(p['K6']['lulus'])}, "
             f"K7 {ya(p['K7'])}, transfer berhasil {p['n_berhasil']}/{p['n_transfer_selesai']}, "
             f"siklus median {f(ws.get('median'))} s")
 
@@ -63,7 +71,9 @@ def main(argv=None):
     ap.add_argument('--hasil', default='hasil/skala4/panel')
     ap.add_argument('--keluar', default='docs/hmi_hasil')
     a = ap.parse_args(argv)
+    global HASIL
     hasil, keluar = Path(a.hasil), Path(a.keluar)
+    HASIL = hasil
     keluar.mkdir(parents=True, exist_ok=True)
     label = ['f1', 'stop_fuzzy', 'beku_fuzzy', 'kh9_fuzzy_n30'] + [f'rem_{c}' for c in KONTROLER] + \
         [f'v2_rem_{c}' for c in KONTROLER] + [f'acak_{b}' for b in range(3030, 3050)]
