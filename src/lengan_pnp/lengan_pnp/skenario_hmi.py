@@ -1,7 +1,7 @@
 """Skenario uji mode panel (K-H2..K-H8, docs/hmi_rancangan.md bagian 7), ditulis sebagai JSON untuk `--skenario`.
 
-Pakai: python3 -m lengan_pnp.skenario_hmi <folder>   (menulis rem.json, stop.json, beku.json, acak_3030.json ...)
-Benih: K-H2 2030 (fraksi fase), K-H8 3030-3049. Tanpa ROS.
+Pakai: python3 -m lengan_pnp.skenario_hmi <folder>   (rem, stop, beku, lanjut, stop2, acak_3030..3059 .json)
+Benih: K-H2 2030, K-H11 2032 (fraksi fase), K-H8 3030-3049 + 3050-3059 (amandemen 1). Tanpa ROS.
 """
 from __future__ import annotations
 
@@ -32,7 +32,51 @@ def rem(benih: int = 2030) -> list:
     return out
 
 
-def stop() -> list:
+def lanjut(benih: int = 2032) -> list:
+    """K-H11 (amandemen 1): ESTOP lengan pada lima fase gerak (fraksi dari benih 2032), reset 2 s, lengan_start 1 s
+    (operator cepat). Informasi: ESTOP diam_ambil sebelum lekat; pembanding E-Stop konveyor (dua sabuk bergerak) dan
+    Stop -> SIAP_HOME -> Start. Run --otomatis --n 8."""
+    rng = random.Random(benih)
+    fase = [('dari_home_0', rng.uniform(0.2, 0.8)), ('turun_ambil_2', rng.uniform(0.2, 0.8)),
+            ('naik_ambil_3', rng.uniform(0.2, 0.8)), ('ayun_4', rng.uniform(0.2, 0.8)),
+            ('turun_letak_5', rng.uniform(0.2, 0.8))]
+    out = []
+    for i, (lab, f) in enumerate(fase):
+        out += [{'fase': lab, 'frac': round(f, 3), 'perintah': 'lengan_estop'},
+                {'setelah': 2.0, 'perintah': 'reset'},
+                {'setelah': 1.0, 'perintah': 'lengan_start'}]
+        if i == 0:
+            out += [{'kondisi': 'dua_sabuk', 'perintah': 'konv_estop'},
+                    {'setelah': 2.0, 'perintah': 'reset'},
+                    {'setelah': 1.0, 'perintah': 'konv_start'}]
+    out += [{'fase': 'diam_ambil_6', 'frac': 0.2, 'perintah': 'lengan_estop'},
+            {'setelah': 2.0, 'perintah': 'reset'},
+            {'setelah': 1.0, 'perintah': 'lengan_start'},
+            {'fase': 'naik_letak_6', 'frac': 0.5, 'perintah': 'lengan_stop'},
+            {'saat': {'lengan': PN.SIAP_HOME}, 'setelah': 1.0, 'perintah': 'lengan_start'}]
+    return out
+
+
+def stop2() -> list:
+    """K-H10 (amandemen 1): Stop lengan pada enam fase gripper kosong (menunggu kubus di atas stasiun ambil,
+    dari_home, turun_ambil, diam_ambil sebelum lekat, jalur_a, TAHAN setelah ESTOP di turun_ambil) dan tiga fase
+    membawa (naik_ambil, ayun, turun_letak). Setiap Stop diikuti Start 2 s setelah SIAP_HOME. Run --otomatis --n 5."""
+    lagi = {'saat': {'lengan': PN.SIAP_HOME}, 'setelah': 2.0, 'perintah': 'lengan_start'}
+    out = [{'saat': {'lengan': PN.TUNGGU}, 'setelah': 0.3, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'dari_home_0', 'frac': 0.4, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'turun_ambil_0', 'frac': 0.5, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'diam_ambil_0', 'frac': 0.2, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'jalur_a_1', 'frac': 0.5, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'turun_ambil_1', 'frac': 0.3, 'perintah': 'lengan_estop'},
+           {'setelah': 2.0, 'perintah': 'reset'},
+           {'setelah': 1.0, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'naik_ambil_1', 'frac': 0.5, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'ayun_2', 'frac': 0.5, 'perintah': 'lengan_stop'}, dict(lagi),
+           {'fase': 'turun_letak_3', 'frac': 0.5, 'perintah': 'lengan_stop'}, dict(lagi)]
+    return out
+
+
+def stop():
     """K-H3 (3 stop lengan: kosong menuju ambil, membawa, menunggu kubus), K-H4 (konv_stop dengan kubus di sabuk
     masuk dan keluar), K-H6 (iii) tanpa kubus. Run --otomatis --n 6."""
     return [{'fase': 'jalur_a_1', 'frac': 0.5, 'perintah': 'lengan_stop'},
@@ -73,6 +117,29 @@ def acak(benih: int) -> list:
     return out
 
 
+def acak2(benih: int) -> list:
+    """K-H8 tambahan (amandemen 1, benih 3050-3059): 8-12 perintah, separuhnya lengan_stop / lengan_estop yang dipicu
+    saat lengan dalam fase gripper kosong (kondisi 'kosong', paling lambat waktu acak), sisanya acak dari ketujuh jenis
+    ditambah perintah tidak sah (tidak dikenal, reset tanpa ESTOP); lalu normalisasi pada 120 s seperti acak()."""
+    rng = random.Random(benih)
+    n = rng.randint(8, 12)
+    waktu = sorted(round(rng.uniform(5.0, 115.0), 2) for _ in range(n))
+    out = []
+    for t in waktu:
+        u = rng.random()
+        if u < 0.5:
+            out.append({'kondisi': 'kosong', 'atau_t': t,
+                        'perintah': 'lengan_stop' if rng.random() < 0.8 else 'lengan_estop'})
+        elif u < 0.65:
+            out.append({'t': t, 'perintah': rng.choice(['tombol_tak_dikenal', 'reset', 'lengan_start'])})
+        else:
+            out.append({'t': t, 'perintah': rng.choice(list(PN.PERINTAH))})
+    # entri berwaktu mutlak tidak boleh mundur: waktu acak terurut; entri kondisi menunggu paling lama sampai atau_t
+    out += [{'t': 120.0, 'perintah': 'reset'}, {'t': 120.5, 'perintah': 'lengan_start'},
+            {'t': 121.0, 'perintah': 'konv_start'}]
+    return out
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     folder = Path(argv[0])
@@ -80,8 +147,12 @@ def main(argv=None):
     (folder / 'rem.json').write_text(json.dumps(rem(), indent=1))
     (folder / 'stop.json').write_text(json.dumps(stop(), indent=1))
     (folder / 'beku.json').write_text(json.dumps(beku(), indent=1))
+    (folder / 'lanjut.json').write_text(json.dumps(lanjut(), indent=1))
+    (folder / 'stop2.json').write_text(json.dumps(stop2(), indent=1))
     for b in range(3030, 3050):
         (folder / f'acak_{b}.json').write_text(json.dumps(acak(b), indent=1))
+    for b in range(3050, 3060):
+        (folder / f'acak_{b}.json').write_text(json.dumps(acak2(b), indent=1))
     print(f'skenario ditulis di {folder}')
 
 

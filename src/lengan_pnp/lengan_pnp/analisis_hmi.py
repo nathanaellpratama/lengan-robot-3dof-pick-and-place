@@ -48,6 +48,8 @@ class Run:
         self.q = np.array(M.kolom(log, 'q'))
         self.qr = np.array(M.kolom(log, 'qr'))
         self.qd = np.array(M.kolom(log, 'qd'))
+        self.td = np.array(log[:, M.IDX['t_dinding']])
+        self.tau = np.array(M.kolom(log, 'tau'))
         self.integral = np.array(M.kolom(log, 'integral')) if 'integral' in str(M.KOLOM) else None
         del log
         self.kp, self.pose = A.muat_pose(self.folder / 'run1_pose.csv')
@@ -129,6 +131,140 @@ def referensi_kontinu(r: Run) -> dict:
              for i in np.where(~ok)[0]]
     return {'lompat_sendi_maks_rad': float(dq[ok].max()), 'lompat_ujung_maks_mm': float(1e3 * dp[ok].max()),
             'celah_log': celah, 'lulus': bool(dq[ok].max() <= 0.01 and dp[ok].max() <= 1e-3)}
+
+
+# ------------------------------------------------------------------ K-H11 jeda lanjut (amandemen 1)
+JEDA_MAKS = 0.5         # s waktu simulasi (K-H11)
+GERAK_REF = 1e-3        # m perubahan p_ref
+GERAK_QD = 0.02         # rad/s
+
+
+def _gerak_mulai(r: Run, tc: float, cakup: float = 60.0) -> dict:
+    """t_gerak (amandemen A1.2): (r) |p_ref - p_ref(t_cmd)| > 1 mm, (s) |qd| melewati 0,02 rad/s (bila diam saat
+    t_cmd). Mengembalikan kedua waktu dan yang terkecil."""
+    i0 = r.i_log(tc)
+    i1 = r.i_log(tc + cakup)
+    p = A.fk_banyak(r.qr[i0:i1 + 1])
+    d = np.linalg.norm(p - p[0], axis=1)
+    jr = np.where(d > GERAK_REF)[0]
+    t_r = float(r.t[i0 + jr[0]]) if len(jr) else math.nan
+    pra = (r.t >= tc - 0.1) & (r.t <= tc)
+    diam = bool(np.abs(r.qd[pra]).max() <= GERAK_QD) if pra.any() else False
+    t_s = math.nan
+    if diam:
+        a = np.abs(r.qd[i0:i1 + 1]).max(axis=1)
+        js = np.where((a[1:] > GERAK_QD) & (a[:-1] <= GERAK_QD))[0]
+        t_s = float(r.t[i0 + 1 + js[0]]) if len(js) else math.nan
+    cand = [x for x in (t_r, t_s) if math.isfinite(x)]
+    t_g = min(cand) if cand else math.nan
+    return {'t_gerak_ref': t_r, 't_gerak_sendi': t_s, 'diam_saat_cmd': diam, 't_gerak': t_g}
+
+
+def _lonjakan(r: Run, t0: float, t1: float) -> dict:
+    w = np.where((r.t >= t0) & (r.t <= t1))[0]
+    if len(w) < 2:
+        return {'lompat_sendi_rad': math.nan, 'lompat_ujung_mm': math.nan, 'dtau': [math.nan] * 3}
+    ok = np.diff(r.t[w]) <= 0.0015
+    dq = np.abs(np.diff(r.qr[w], axis=0)).max(axis=1)[ok]
+    p = A.fk_banyak(r.qr[w])
+    dp = np.linalg.norm(np.diff(p, axis=0), axis=1)[ok]
+    dtau = np.abs(np.diff(r.tau[w], axis=0))[ok].max(axis=0)
+    return {'lompat_sendi_rad': float(dq.max()), 'lompat_ujung_mm': float(1e3 * dp.max()),
+            'dtau': [float(x) for x in dtau]}
+
+
+def _dtau_v2(r: Run, t_gripper: np.ndarray, jendela: list) -> tuple:
+    """Versi 2 (H33): |dtau| per langkah 1 ms di luar +-0,1 s kejadian lekat/lepas. Acuan = seluruh run di luar
+    jendela rem/lanjut [t_estop, t_lanjut + 2 s]; nilai per jendela lanjut dihitung pada jendela itu."""
+    ok = np.diff(r.t) <= 0.0015
+    d = np.abs(np.diff(r.tau, axis=0))
+    tt = r.t[1:]
+    jauh = np.ones(len(tt), bool)
+    for tg in t_gripper:
+        jauh &= ~((tt >= tg - 0.1) & (tt <= tg + 0.1))
+    luar = np.ones(len(tt), bool)
+    for a, b in jendela:
+        luar &= ~((tt >= a - 0.01) & (tt <= b))
+    m = ok & jauh & luar & (tt >= S.T_MULAI)
+    acuan = d[m].max(axis=0)
+
+    def nilai(a, b):
+        w = ok & jauh & (tt >= a) & (tt <= b)
+        return d[w].max(axis=0) if w.any() else np.zeros(3)
+    return acuan, nilai
+
+
+def k_h11(r: Run) -> list:
+    """Jeda dari lengan_start (TAHAN / SIAP_HOME) dan konv_start (TAHAN) sampai gerak nyata (amandemen A1.2)."""
+    out = []
+    est = r.perintah('lengan_estop')
+    t_est1 = est[0]['t'] if est else r.t[-1]
+    ref_norm = _lonjakan(r, S.T_MULAI, t_est1 - 0.1)
+    t_grip = np.array([k['t_jadwal'] - OFF for k in r.kj if k['jenis'] in ('lekat', 'lepas') and k['berhasil']])
+    lanjut_l = [x['t'] for x in r.pl if x['perintah'] in ('lengan_start', 'lengan_stop') and x['diterima'] == '1'
+                and x['dari'] == 'TAHAN']
+    jendela = [(e['t'], next((t for t in lanjut_l if t > e['t']), r.t[-1]) + 2.0) for e in est]
+    acuan_v2, dtau_v2 = _dtau_v2(r, t_grip, jendela)
+    terjadi = r.st.get('skenario_terjadi') or []
+    log_runner = [x for x in r.pl if x['sumber'] == 'runner']
+    for x in r.pl:
+        if x['diterima'] != '1':
+            continue
+        if x['perintah'] == 'lengan_start' and x['dari'] in ('TAHAN', 'SIAP_HOME') and x['sumber'] != 'otomatis':
+            tc = x['t']
+            g = _gerak_mulai(r, tc)
+            jenis = 'lengan_tahan' if x['dari'] == 'TAHAN' else 'lengan_siap'
+            e_est = [e for e in terjadi if e['perintah'] == 'lengan_estop' and e['t_kontroler'] < tc]
+            fase = e_est[-1].get('fase') if (jenis == 'lengan_tahan' and e_est) else None
+            if jenis == 'lengan_siap':
+                fase = 'stop->SIAP_HOME'
+            kirim = next((float(y['t']) for y in log_runner if y['perintah'].startswith('lanjut dikirim')
+                          and y['t'] >= tc - 1e-9), None)
+            tunggu = any(y['perintah'].startswith('lanjut menunggu') and abs(y['t'] - tc) < 1e-6 for y in log_runner)
+            periksa = next((float(y['t']) for y in log_runner if y['perintah'].startswith('pemeriksaan jembatan')
+                            and y['t'] >= tc - 1e-9), None)
+        elif x['perintah'] == 'konv_start' and x['dari'] == 'TAHAN':
+            tc = x['t']
+            jenis, fase, kirim, tunggu, periksa = 'konveyor_tahan', 'konv_estop', None, False, None
+            e_k = [e for e in r.perintah('konv_estop') if e['t'] < tc]
+            te = e_k[-1]['t'] if e_k else tc
+            jp0, jp1 = r.i_pose(te - 0.5), r.i_pose(te)
+            gerak = [nm for nm in r.kubus if not r.lekat(nm)[jp1]
+                     and np.linalg.norm(r.pos(nm)[jp1] - r.pos(nm)[jp0]) > 1e-3]
+            jc = r.i_pose(tc)
+            t_g = math.nan
+            for nm in gerak:
+                d = np.linalg.norm(r.pos(nm)[jc:] - r.pos(nm)[jc], axis=1)
+                j = np.where(d > GERAK_REF)[0]
+                if len(j):
+                    t_g = min(t_g, float(r.ts[jc + j[0]])) if math.isfinite(t_g) else float(r.ts[jc + j[0]])
+            g = {'t_gerak_ref': t_g, 't_gerak_sendi': math.nan, 'diam_saat_cmd': None, 't_gerak': t_g,
+                 'kubus_beku': gerak}
+        else:
+            continue
+        t_g = g['t_gerak']
+        js = jd = math.nan
+        if math.isfinite(t_g):
+            js = t_g - tc
+            jd = float(r.td[r.i_log(t_g)]) - float(r.td[r.i_log(tc)])   # jam dinding kontroler (steady)
+        lj = _lonjakan(r, tc, tc + 2.0)
+        item = {'jenis': jenis, 'fase': fase, 't_cmd': tc, **g, 'jeda_sim_s': js, 'jeda_dinding_s': jd,
+                'rtf': js / jd if jd and math.isfinite(jd) and jd > 0 else math.nan,
+                'jeda_ref_s': g['t_gerak_ref'] - tc, 'jeda_sendi_s': g['t_gerak_sendi'] - tc,
+                't_lanjut_dikirim_s': (kirim - tc) if kirim is not None else None,
+                'menunggu_pemeriksaan': tunggu, 't_pemeriksaan_selesai_s': (periksa - tc) if periksa else None,
+                **lj, 'dtau_normal': ref_norm['dtau']}
+        item['lompat_ok'] = bool(lj['lompat_sendi_rad'] <= 0.01 and lj['lompat_ujung_mm'] <= 1.0)
+        item['torsi_ok_v1'] = bool(all(a <= b + 1e-12 for a, b in zip(lj['dtau'], ref_norm['dtau'])))
+        v2 = dtau_v2(tc, tc + 2.0)
+        item['dtau_v2'] = [float(a) for a in v2]
+        item['dtau_acuan_v2'] = [float(a) for a in acuan_v2]
+        item['torsi_ok'] = bool(all(a <= b + 1e-12 for a, b in zip(v2, acuan_v2)))
+        item['dinilai'] = bool(jenis == 'lengan_tahan' and fase and not fase.startswith('diam_'))
+        item['lulus'] = (bool(math.isfinite(js) and js <= JEDA_MAKS and item['lompat_ok'] and item['torsi_ok'])
+                         if item['dinilai'] else None)
+        out.append(item)
+    return out
 
 
 # ------------------------------------------------------------------ K-H2 ESTOP lengan
@@ -561,6 +697,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     folder = Path(argv[0])
     h = analisis(folder, '--produksi' in argv)
+    if '--kh11' in argv:
+        h['K-H11'] = k_h11(Run(folder))
     if '--acak' in argv:
         h['K-H8'] = k_h8(Run(folder))
     (folder / 'analisis_hmi.json').write_text(json.dumps(h, indent=1, default=str))

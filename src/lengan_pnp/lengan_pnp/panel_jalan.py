@@ -585,6 +585,7 @@ class RunnerPanel:
             return False
         h = r['fut'].result()
         r['fut'] = None
+        self.catat('runner', teks=f'pemeriksaan jembatan selesai aman={int(h.aman)}')
         r['jembatan'] = r['jb'] if h.aman else False
         if not h.aman:
             self.peristiwa.append(f'jembatan tidak aman: {h.pelanggaran[:2]}')
@@ -626,6 +627,7 @@ class RunnerPanel:
             if self.posisi == 'pulang' and not self.terjadwal('tiba_home') and (self.henti or self.batas_tercapai()):
                 self.jadwal('lengan', 'tiba_home', max(self.t_ujung, self.now))
         self.peristiwa.append(f'lanjut dari titik beku t={t0:.3f}')
+        self.catat('runner', teks=f'lanjut dikirim t0={t0:.4f}')
 
     def ev_belum(self, sp: Spec) -> list:
         """Kejadian spec yang belum terjadi (dibaca dari berkas kejadian plugin)."""
@@ -975,7 +977,8 @@ class Skenario:
         if 't' in e:
             ok = now >= e['t']
         elif 'fase' in e:
-            c = next((c for c in rn.komit if c.label == e['fase'] and not c.rem), None)
+            c = next((c for c in rn.komit if c.label == e['fase'] and not c.rem
+                      and (self.t_lalu is None or c.t0 >= self.t_lalu - 1e-9)), None)
             if c is not None:
                 ok = now >= c.t0 + e.get('frac', 0.0) * (c.t1 - c.t0) - MARGIN
         elif e.get('kondisi') == 'putar_aktif':
