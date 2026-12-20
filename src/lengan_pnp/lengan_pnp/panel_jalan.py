@@ -66,6 +66,7 @@ N_AUDIT = 6
 A_PUNCAK = 10.0 / math.sqrt(3.0)                 # puncak |s''| kuintik henti-ke-henti, s = 10u^3 - 15u^4 + 6u^5
 V_PUNCAK = 1.875                                 # puncak |s'|
 TOL_GARIS = 1e-7                                 # rad, titik dianggap pada garis segmen teruji
+F_JERK = 0.8                                     # jerk puncak jembatan/batal <= F_JERK x segmen induk (H38, H39)
 
 
 def ceil_ms(t: float) -> float:
@@ -866,15 +867,15 @@ class RunnerPanel:
         return None
 
     def segmen_sub(self, q0, q1, label: str, bawa: bool = False) -> AM.Segmen:
-        """segmen_garis + batas jerk (H38): puncak jerk kuintik 60 |dq| / D^3 tidak melebihi segmen teruji induknya,
-        D >= D_induk (|dq| / |dq_induk|)^(1/3). Awal gerak dari diam sama dengan segmen induk dari diam."""
+        """segmen_garis + batas jerk (H38, H39): puncak jerk kuintik 60 |dq| / D^3 <= F_JERK x segmen teruji induknya,
+        D >= D_induk (|dq| / (F_JERK |dq_induk|))^(1/3)."""
         sg = segmen_garis(q0, q1, label, bawa)
         g = self.garis_induk(q0, q1, bawa)
         if g is None:
             return sg
         a, b, d0 = g
         r = float(np.abs(sg.q1 - sg.q0).max() / max(float(np.abs(b - a).max()), 1e-12))
-        return AM.Segmen(sg.q0, sg.q1, ceil_ms(max(sg.durasi, d0 * r ** (1.0 / 3.0))), 'gerak', label, bawa)
+        return AM.Segmen(sg.q0, sg.q1, ceil_ms(max(sg.durasi, d0 * (r / F_JERK) ** (1.0 / 3.0))), 'gerak', label, bawa)
 
     def aman_analitik(self, seg: AM.Segmen) -> bool:
         """Sub-jalur garis teruji + puncak kecepatan <= V_MAKS + puncak percepatan <= R4."""

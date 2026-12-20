@@ -113,6 +113,6 @@ def test_jembatan_jerk_tidak_melebihi_induk(lab, frac):
     q, _, _ = induk.trajektori().sampel(frac * induk.durasi)
     jb = rn.segmen_sub(q[0], induk.q1, lab, induk.bawa)
     d0, d1 = np.abs(induk.q1 - induk.q0), np.abs(jb.q1 - jb.q0)
-    assert (60 * d1 / jb.durasi ** 3 <= 60 * d0 / induk.durasi ** 3 + 1e-9).all()
+    assert (60 * d1 / jb.durasi ** 3 <= PJN.F_JERK * 60 * d0 / induk.durasi ** 3 + 1e-9).all()
     assert (1.875 * d1 / jb.durasi <= 1.875 * d0 / induk.durasi + 1e-9).all()
     assert rn.aman_analitik(jb)
