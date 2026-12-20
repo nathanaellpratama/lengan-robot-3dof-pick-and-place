@@ -251,7 +251,9 @@ def main(argv=None):
     H = {lb: muat(hasil, lb) for lb in label}
     H = {(k[len(aw):] if aw and k.startswith(aw) and not k.startswith(aw + 'stop2') else k): v
          for k, v in H.items() if v is not None}
-    t = ['# Hasil mode panel (dibuat otomatis oleh `laporan_hmi`)', '']
+    t = [('# Hasil mode panel setelah Amandemen 1, kode akhir (dibuat otomatis oleh `laporan_hmi --awalan a4_`; run '
+          '`hasil/skala4/panel/a4_*`, baseline `a1_baseline_*`)') if aw else
+         '# Hasil mode panel (dibuat otomatis oleh `laporan_hmi`)', '']
 
     t += ['## Referensi kontinu (semua run)', '',
           '| run | lompat sendi maks (rad) | lompat ujung maks (mm) | celah log | lulus |', '|---|---|---|---|---|']
