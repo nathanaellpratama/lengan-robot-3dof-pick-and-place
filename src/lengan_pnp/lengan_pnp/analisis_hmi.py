@@ -1,0 +1,498 @@
+"""Analisis run mode panel (HMI): kriteria K-H2..K-H8 dari docs/hmi_rancangan.md bagian 7 (beku).
+
+Masukan satu folder hasil/skala4/panel/<label>: run1_log.f64, run1_pose.csv, run1_kejadian.csv, run1_visual.csv,
+panel_log.csv, status.json, rencana.json, rencana_akhir.json, rtf.csv. Keluaran analisis_hmi.json.
+Pakai: LENGAN_SKALA=4 python3 -m lengan_pnp.analisis_hmi <folder> [--produksi]
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from lengan_eksperimen import metrik as M
+from lengan_eksperimen import skenario as S
+from lengan_kinematika import kinematika as K
+from lengan_pnp import analisis_produksi as A
+from lengan_pnp import antar_misi as AM
+from lengan_pnp import konveyor as KV
+from lengan_pnp import misi as MI
+from lengan_pnp import periksa_portal as PP
+from lengan_pnp import uji_7b as U
+
+OFF = MI.OFFSET_T
+QD_DIAM = 0.02          # rad/s (K-H2)
+TUNDA_DIAM = 0.5        # s
+GESER_UJUNG = 5e-3      # m dalam 10 s (K-H2)
+JENDELA_GESER = 10.0    # s
+DIAM_KONV = 0.2         # s (K-H5)
+GESER_SAMPEL = 1e-4     # m per sampel 10 ms (K-H5)
+GESER_10S = 1e-3        # m (K-H5)
+LOMPAT_MAKS = 5e-3      # m per sampel 10 ms setelah lanjut (K-H5)
+BATAS_PARKIR = 14.5     # s sejak gerak keluar mulai (K-H4)
+SIAP_PULIH = 60.0       # s (K-H6, K-H8)
+RSS_MAKS = 30.0         # MB (K-H8)
+LAMPU_TUNDA = 0.1       # s (K-H7)
+MENARA_HARAP = {'JALAN': 0, 'TUNGGU': 1, 'BERHENTI_BERTAHAP': 1, 'SIAP_HOME': 1, 'TAHAN': 1, 'ESTOP': 2}
+
+
+class Run:
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        log = A.muat_log(self.folder)
+        self.t = np.array(log[:, M.IDX['t']])
+        self.q = np.array(M.kolom(log, 'q'))
+        self.qr = np.array(M.kolom(log, 'qr'))
+        self.qd = np.array(M.kolom(log, 'qd'))
+        self.integral = np.array(M.kolom(log, 'integral')) if 'integral' in str(M.KOLOM) else None
+        del log
+        self.kp, self.pose = A.muat_pose(self.folder / 'run1_pose.csv')
+        self.ts = U.kolom(self.kp, self.pose, 't_sim') - OFF
+        self.kj = MI.baca_kejadian(self.folder / 'run1_kejadian.csv')
+        self.kubus = sorted({c[:-6] for c in self.kp if c.endswith('_lekat')})
+        self.garis = [c for c in self.kp if c.startswith('garis_') and c.endswith('_x')]
+        self.pl = list(csv.DictReader((self.folder / 'panel_log.csv').open()))
+        for r in self.pl:
+            r['t'] = float(r['t_kontroler'])
+        fv = self.folder / 'run1_visual.csv'
+        self.vis = list(csv.DictReader(fv.open())) if fv.exists() else []
+        for r in self.vis:
+            r['t'] = float(r['t_sim']) - OFF
+        self.st = json.loads((self.folder / 'status.json').read_text())
+        self.ra = json.loads((self.folder / 'rencana_akhir.json').read_text())
+        self._p = None
+
+    @property
+    def p_ujung(self):
+        if self._p is None:
+            self._p = A.fk_banyak(self.q)
+        return self._p
+
+    def pos(self, nm):
+        return np.column_stack([U.kolom(self.kp, self.pose, f'{nm}_{k}') for k in 'xyz'])
+
+    def lekat(self, nm):
+        return U.kolom(self.kp, self.pose, f'{nm}_lekat') > 0.5
+
+    def i_log(self, t):
+        return int(np.clip(np.searchsorted(self.t, t), 0, len(self.t) - 1))
+
+    def i_pose(self, t):
+        return int(np.clip(np.searchsorted(self.ts, t), 0, len(self.ts) - 1))
+
+    def perintah(self, nama, diterima=True):
+        return [r for r in self.pl if r['perintah'] == nama and r['diterima'] == str(int(diterima))]
+
+    def transisi(self, sub):
+        """[(t, keadaan baru)] subsistem dari panel_log (perintah dan internal yang diterima)."""
+        out = [(0.0, 'SIAP_HOME' if sub == 'lengan' else 'BERHENTI')]
+        for r in self.pl:
+            if r['subsistem'] == sub and r['diterima'] == '1' and r['ke']:
+                out.append((r['t'], r['ke']))
+        return out
+
+    def keadaan_pada(self, sub, t):
+        k = None
+        for tt, kk in self.transisi(sub):
+            if tt <= t + 1e-9:
+                k = kk
+        return k
+
+    def lampu_pada(self, nama, t):
+        """Nyala lampu `nama` pada waktu kontroler t (dari log visual: perubahan saja)."""
+        v = None
+        for r in self.vis:
+            if r['nama'] == nama and r['t'] <= t + 1e-9:
+                v = r['nyala'] == '1'
+        return v
+
+    def menara_pada(self, t):
+        nyala = [j for j in range(3) if self.lampu_pada(f'menara_kanan_{j}', t)]
+        nyala_kiri = [j for j in range(3) if self.lampu_pada(f'menara_kiri_{j}', t)]
+        return nyala if nyala == nyala_kiri else ('beda', nyala, nyala_kiri)
+
+
+# ------------------------------------------------------------------ referensi kontinu (H3)
+def referensi_kontinu(r: Run) -> dict:
+    dq = np.abs(np.diff(r.qr, axis=0))
+    p = A.fk_banyak(r.qr)
+    dp = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    return {'lompat_sendi_maks_rad': float(dq.max()), 'lompat_ujung_maks_mm': float(1e3 * dp.max()),
+            'lulus': bool(dq.max() <= 0.01 and dp.max() <= 1e-3)}
+
+
+# ------------------------------------------------------------------ K-H2 ESTOP lengan
+def k_h2(r: Run) -> list:
+    out = []
+    est = r.perintah('lengan_estop')
+    resets = [x['t'] for x in r.perintah('reset') if True]
+    starts = [x for x in r.pl if x['perintah'] in ('lengan_start', 'lengan_stop') and x['diterima'] == '1'
+              and x['dari'] == 'TAHAN']
+    celah_cache = {}
+    for e in est:
+        tc = e['t']
+        t_reset = next((t for t in resets if t > tc), r.t[-1])
+        lanjut = next((x for x in starts if x['t'] > tc), None)
+        w = (r.t >= tc + TUNDA_DIAM) & (r.t <= t_reset)
+        qd_maks = float(np.abs(r.qd[w]).max()) if w.any() else math.nan
+        i0 = r.i_log(tc + TUNDA_DIAM)
+        w10 = (r.t >= tc + TUNDA_DIAM) & (r.t <= min(tc + TUNDA_DIAM + JENDELA_GESER, t_reset))
+        geser = float(np.linalg.norm(r.p_ujung[w10] - r.p_ujung[i0], axis=1).max()) if w10.any() else math.nan
+        rem = float(np.linalg.norm(r.p_ujung[r.i_log(tc + TUNDA_DIAM)] - r.p_ujung[r.i_log(tc)]))
+        # kubus terpegang saat ESTOP tetap terpasang sampai reset
+        jp = r.i_pose(tc)
+        jr = r.i_pose(t_reset)
+        dipegang = [nm for nm in r.kubus if r.lekat(nm)[jp]]
+        tetap = all(r.lekat(nm)[jp:jr + 1].all() for nm in dipegang)
+        # celah link/gripper tiap 5 ms selama ESTOP
+        sel = np.where((r.t >= tc) & (r.t <= t_reset))[0][::5]
+        c = A._celah_potong(r.q[sel]) if len(sel) else np.full((1, 2), np.inf)
+        d_obj = celah_objek(r, tc, t_reset)
+        # label segmen yang terpotong
+        seg = next((s for s in r.ra['segmen'] if s['jenis'] == 'rem' and abs(s['t0'] + s['durasi'] - 0.001
+                                                                             - (tc + 0.05)) < 0.03), None)
+        # integral: maks |I| selama ESTOP vs sebelum
+        item = {'t_cmd': tc, 't_reset': t_reset, 't_lanjut': lanjut['t'] if lanjut else None,
+                'segmen': seg['label'] if seg else None, 'qd_maks_setelah_05s': qd_maks,
+                'jarak_rem_mm': 1e3 * rem, 'geser_ujung_10s_mm': 1e3 * geser, 'dipegang': dipegang,
+                'kubus_tetap_terpasang': bool(tetap), 'celah_link_min_m': float(c[:, 0].min()),
+                'celah_gripper_min_m': float(c[:, 1].min()), **d_obj}
+        item['lulus'] = bool(qd_maks < QD_DIAM and geser <= GESER_UJUNG and tetap
+                             and item['celah_link_min_m'] >= AM.CELAH and item['celah_gripper_min_m'] >= AM.CELAH
+                             and d_obj['objek_sabuk_min_m'] >= AM.CELAH_OBJEK_SABUK
+                             and d_obj['objek_lain_min_m'] >= AM.CELAH)
+        out.append(item)
+    return out
+
+
+def celah_objek(r: Run, t0, t1) -> dict:
+    kotak = AM.kotak_rintangan()
+    d_s, d_l = np.inf, np.inf
+    w = (r.ts >= t0) & (r.ts <= t1)
+    for nm in r.kubus:
+        idx = np.where(r.lekat(nm) & w)[0]
+        if not len(idx):
+            continue
+        P = A.sudut_objek_world(r.kp, r.pose[idx], nm).reshape(-1, 3)
+        for n, c, u in kotak:
+            d = A._jarak(P, c, u)
+            if n.startswith('sabuk'):
+                d_s = min(d_s, d)
+            else:
+                d_l = min(d_l, d)
+    return {'objek_sabuk_min_m': float(d_s), 'objek_lain_min_m': float(d_l)}
+
+
+# ------------------------------------------------------------------ K-H3 stop lengan
+def k_h3(r: Run) -> list:
+    out = []
+    stops = r.perintah('lengan_stop')
+    tiba = [x for x in r.pl if x['perintah'] == 'tiba_home' and x['diterima'] == '1']
+    for s in stops:
+        th = next((x['t'] for x in tiba if x['t'] > s['t']), None)
+        if th is None:
+            out.append({'t_cmd': s['t'], 'lulus': False, 'alasan': 'tidak tiba di HOME'})
+            continue
+        i = r.i_log(th + 0.5)
+        ma = (r.t >= th) & (r.t <= th + 0.5)
+        g = r.qr[ma] - r.q[ma]
+        e_home = float(np.linalg.norm(r.p_ujung[i] - K.fk(S.HOME)))
+        j = r.i_pose(th + 0.5)
+        lek = int(sum(r.lekat(nm)[j] for nm in r.kubus))
+        keadaan = r.keadaan_pada('lengan', th + 0.5)
+        menara = r.menara_pada(th + 0.5)
+        item = {'t_cmd': s['t'], 'dari': s['dari'], 't_tiba': th, 'galat_home_mm': 1e3 * e_home,
+                'galat_rentang_rad': float(np.ptp(g, axis=0).max()), 'qd_maks': float(np.abs(r.qd[ma]).max()),
+                'terpasang': lek, 'keadaan': keadaan, 'menara': menara}
+        item['lulus'] = bool(e_home <= M.TOL_HOME and item['galat_rentang_rad'] <= M.STABIL_GALAT
+                             and item['qd_maks'] <= M.STABIL_QD and lek == 0 and keadaan == 'SIAP_HOME'
+                             and menara == [1])
+        out.append(item)
+    return out
+
+
+# ------------------------------------------------------------------ K-H4 stop konveyor
+def pindah_sabuk(r: Run):
+    """Kejadian pindah terlaksana ke sabuk masuk (z = H_SABUK + A/2), bukan parkir."""
+    return [x for x in r.kj if x['jenis'] == 'pindah' and x['berhasil']]
+
+
+def k_h4(r: Run) -> list:
+    out = []
+    kej_pindah = [(x['objek'], x['t_sim'] - OFF, x['t_jadwal'] - OFF) for x in r.kj if x['jenis'] == 'pindah']
+    for s in r.perintah('konv_stop'):
+        tc = s['t']
+        # pelepasan = pindah ke sabuk: posisi kubus setelah pindah dekat tinggi sabuk
+        lepas_setelah = []
+        for nm, tsim, tj in kej_pindah:
+            if tsim <= tc:
+                continue
+            j = r.i_pose(tsim + 0.02)
+            z = U.kolom(r.kp, r.pose, f'{nm}_z')[j]
+            if z > KV.H_SABUK:
+                lepas_setelah.append((nm, tsim))
+        # kubus sabuk keluar: gerak keluar mulai < t_cmd + ... -> parkir tepat waktu
+        gerak = [x for x in r.kj if x['jenis'] == 'gerak']
+        parkir = []
+        for nm in r.kubus:
+            # gerak keluar = gerak yang mulai saat kubus di stasiun keluar
+            for g in gerak:
+                if g['objek'] != nm:
+                    continue
+                t0 = g['t_jadwal'] - OFF
+                j = r.i_pose(t0)
+                x, y = (U.kolom(r.kp, r.pose, f'{nm}_{k}')[j] for k in 'xy')
+                kel = min(math.hypot(x - KV.stasiun(b)[0], y - KV.stasiun(b)[1])
+                          for b in KV.sabuk() if b.startswith('keluar'))
+                if kel > MI.A / 2 or t0 + 20 < tc:
+                    continue
+                tp = next((t for o, t, _ in kej_pindah if o == nm and t > t0), None)
+                parkir.append({'kubus': nm, 't_gerak': t0, 't_parkir': tp,
+                               'lulus': bool(tp is not None and tp <= t0 + BATAS_PARKIR)})
+        ke_berhenti = next((x['t'] for x in r.pl if x['perintah'] == 'kosong' and x['diterima'] == '1'
+                            and x['t'] > tc), None)
+        akhir = diam_akhir(r)
+        portal = {b: (r.lampu_pada(f'portal_lampu0_{b}', r.t[-1]), r.lampu_pada(f'portal_lampu1_{b}', r.t[-1]))
+                  for b in KV.sabuk()}
+        item = {'t_cmd': tc, 'pelepasan_setelah': lepas_setelah, 'parkir_keluar': parkir,
+                't_berhenti': ke_berhenti, 'akhir_diam': akhir, 'portal_akhir_merah_hijau': portal,
+                'kubus_model': len(r.kubus)}
+        item['lulus'] = bool(not lepas_setelah and all(p['lulus'] for p in parkir) and ke_berhenti is not None
+                             and akhir['lulus'] and all(v == (True, False) for v in portal.values())
+                             and len(r.kubus) == 8)
+        out.append(item)
+    return out
+
+
+def diam_akhir(r: Run, detik=2.0) -> dict:
+    w = r.ts >= r.ts[-1] - detik
+    m = 0.0
+    for nm in r.kubus:
+        p = r.pos(nm)[w]
+        m = max(m, float(np.linalg.norm(p - p[0], axis=1).max()))
+    mg = max((float(np.ptp(U.kolom(r.kp, r.pose, g)[w])) for g in r.garis), default=0.0)
+    return {'kubus_geser_mm': 1e3 * m, 'rusuk_geser_mm': 1e3 * mg, 'lulus': bool(m < 1e-3 and mg < 1e-3)}
+
+
+# ------------------------------------------------------------------ K-H5 ESTOP konveyor
+def k_h5(r: Run) -> list:
+    out = []
+    resets = [x['t'] for x in r.perintah('reset')]
+    for e in r.perintah('konv_estop'):
+        tc = e['t']
+        t_reset = next((t for t in resets if t > tc), r.ts[-1])
+        lanjut = next((x['t'] for x in r.pl if x['subsistem'] == 'konveyor' and x['diterima'] == '1'
+                       and x['dari'] == 'TAHAN' and x['t'] > tc), None)
+        w = (r.ts >= tc + DIAM_KONV) & (r.ts <= t_reset)
+        idx = np.where(w)[0]
+        maks_sampel, maks_10 = 0.0, 0.0
+        i0 = r.i_pose(tc + DIAM_KONV)
+        i10 = r.i_pose(min(tc + DIAM_KONV + JENDELA_GESER, t_reset))
+        bergerak_sebelum = []
+        for nm in r.kubus:
+            p = r.pos(nm)
+            lk = r.lekat(nm)
+            if len(idx) > 1:
+                bebas = ~lk[idx[:-1]] & ~lk[idx[1:]]
+                d = np.linalg.norm(np.diff(p[idx], axis=0), axis=1)[bebas]
+                if len(d):
+                    maks_sampel = max(maks_sampel, float(d.max()))
+            if not lk[i0] and not lk[i10]:
+                maks_10 = max(maks_10, float(np.linalg.norm(p[i10] - p[i0])))
+            jb = r.i_pose(tc)
+            if jb > 0 and np.linalg.norm(p[jb] - p[jb - 1]) > 1e-4 and not lk[jb]:
+                bergerak_sebelum.append(nm)
+        for g in r.garis:
+            x = U.kolom(r.kp, r.pose, g)
+            if len(idx) > 1:
+                maks_sampel = max(maks_sampel, float(np.abs(np.diff(x[idx])).max()))
+            maks_10 = max(maks_10, float(abs(x[i10] - x[i0])))
+        lompat = lompatan_setelah(r, lanjut) if lanjut is not None else None
+        item = {'t_cmd': tc, 't_reset': t_reset, 't_lanjut': lanjut, 'kubus_bergerak_saat_cmd': bergerak_sebelum,
+                'geser_per_sampel_maks_mm': 1e3 * maks_sampel, 'geser_10s_maks_mm': 1e3 * maks_10,
+                'lompatan_setelah_lanjut': lompat}
+        item['lulus'] = bool(maks_sampel < GESER_SAMPEL and maks_10 < GESER_10S and lompat is not None
+                             and lompat['lulus'])
+        out.append(item)
+    return out
+
+
+def lompatan_setelah(r: Run, t0, detik=30.0) -> dict:
+    """Lompatan > 5 mm per sampel pose setelah lanjut, kecuali teleport tersembunyi dan bungkus rusuk."""
+    w = np.where((r.ts >= t0) & (r.ts <= t0 + detik))[0]
+    pel = []
+    for nm in r.kubus:
+        p = r.pos(nm)
+        qw, qx, qy, qz = (U.kolom(r.kp, r.pose, f'{nm}_{k}') for k in ('qw', 'qx', 'qy', 'qz'))
+        yaw = PP.yaw_q(qw, qx, qy, qz)
+        for a, b in zip(w[:-1], w[1:]):
+            d = float(np.linalg.norm(p[b] - p[a]))
+            if d > LOMPAT_MAKS and not (PP.tersembunyi(*p[a], yaw[a]) and PP.tersembunyi(*p[b], yaw[b])):
+                pel.append((nm, float(r.ts[b]), 1e3 * d))
+    for g in r.garis:
+        x = U.kolom(r.kp, r.pose, g)
+        per = KV.garis_sabuk(g[len('garis_'):-2])['periode']
+        for a, b in zip(w[:-1], w[1:]):
+            d = abs(x[b] - x[a])
+            if d > LOMPAT_MAKS and abs(d - per) > 1e-3:
+                pel.append((g, float(r.ts[b]), 1e3 * d))
+    return {'pelanggaran': pel[:10], 'n': len(pel), 'lulus': not pel}
+
+
+# ------------------------------------------------------------------ K-H6 interlock
+def k_h6(r: Run) -> dict:
+    tr = r.ra['transfer']
+    urutan = all((x['masuk'], x['keluar']) == KV.siklus(x['k']) for x in tr)
+    ks = [x['k'] for x in tr]
+    tumpuk = tumpukan(r)
+    # turun letak tidak dimulai saat sabuk keluar ESTOP atau pad terisi
+    pel = []
+    for s in r.ra['segmen']:
+        if not s['label'].startswith('turun_letak_') or s['jenis'] == 'rem':
+            continue
+        k = int(s['label'].rsplit('_', 1)[1])
+        if r.keadaan_pada('konveyor', s['t0']) == 'ESTOP':
+            pel.append(f'turun_letak_{k} mulai saat konveyor ESTOP')
+        b = KV.siklus(k)[1]
+        sx, sy = KV.stasiun(b)
+        j = r.i_pose(s['t0'])
+        for nm in r.kubus:
+            if r.lekat(nm)[j]:
+                continue
+            x, y = (U.kolom(r.kp, r.pose, f'{nm}_{c}')[j] for c in 'xy')
+            if math.hypot(x - sx, y - sy) < MI.A:
+                pel.append(f'turun_letak_{k}: pad terisi {nm}')
+    # turun ambil tidak dimulai sebelum kubus diam di stasiun
+    pulih = pemulihan(r)
+    return {'urutan_benar': bool(urutan), 'k_berurutan': ks == list(range(ks[0], ks[0] + len(ks))) if ks else True,
+            'tumpukan': tumpuk[:5], 'pelanggaran_letak': pel, 'pemulihan': pulih,
+            'lulus': bool(urutan and not tumpuk and not pel and (pulih is None or pulih['lulus']))}
+
+
+def tumpukan(r: Run) -> list:
+    """Dua kubus tak terpasang berjarak horizontal < A di sekitar stasiun mana pun (tiap 0.1 s)."""
+    pel = []
+    P = {nm: r.pos(nm) for nm in r.kubus}
+    L = {nm: r.lekat(nm) for nm in r.kubus}
+    st = [KV.stasiun(b) for b in KV.sabuk()]
+    for j in range(0, len(r.ts), 10):
+        dekat = []
+        for nm in r.kubus:
+            if L[nm][j]:
+                continue
+            x, y = P[nm][j, 0], P[nm][j, 1]
+            if min(math.hypot(x - sx, y - sy) for sx, sy in st) < MI.A:
+                dekat.append((nm, x, y))
+        for a in range(len(dekat)):
+            for b in range(a + 1, len(dekat)):
+                if math.hypot(dekat[a][1] - dekat[b][1], dekat[a][2] - dekat[b][2]) < MI.A:
+                    pel.append((float(r.ts[j]), dekat[a][0], dekat[b][0]))
+    return pel
+
+
+def pemulihan(r: Run) -> dict | None:
+    """Setelah reset terakhir lalu start keduanya: transfer berikutnya selesai <= 60 s."""
+    resets = r.perintah('reset')
+    if not resets:
+        return None
+    tr0 = resets[-1]['t']
+    sl = next((x['t'] for x in r.perintah('lengan_start') if x['t'] >= tr0), None)
+    sk = next((x['t'] for x in r.perintah('konv_start') if x['t'] >= tr0), None)
+    if sl is None or sk is None:
+        return None
+    t_start = max(sl, sk)
+    sel = [x['t_naik_letak'] for x in r.ra['transfer'] if x['t_naik_letak'] > t_start]
+    t_sel = min(sel) if sel else None
+    return {'t_start': t_start, 't_transfer_berikut': t_sel,
+            'lulus': bool(t_sel is not None and t_sel - t_start <= SIAP_PULIH)}
+
+
+# ------------------------------------------------------------------ K-H7 lampu
+def k_h7(r: Run) -> dict:
+    tl = r.transisi('lengan')
+    cek = []
+    for i, (t, k) in enumerate(tl[1:], start=1):
+        t_next = tl[i + 1][0] if i + 1 < len(tl) else r.t[-1]
+        if t_next - t < LAMPU_TUNDA + 0.02:
+            continue                      # transisi berikutnya terlalu dekat untuk diamati
+        m = r.menara_pada(t + LAMPU_TUNDA)
+        cek.append({'t': t, 'keadaan': k, 'menara': m, 'lulus': m == [MENARA_HARAP[k]]})
+    # portal: selama konveyor beku (ESTOP/TAHAN) semua lampu portal merah
+    tk = r.transisi('konveyor')
+    portal = []
+    for i, (t, k) in enumerate(tk):
+        if k in ('ESTOP',):
+            t_end = tk[i + 1][0] if i + 1 < len(tk) else r.t[-1]
+            for tt in np.arange(t + LAMPU_TUNDA + 0.05, t_end, 1.0):
+                for b in KV.sabuk():
+                    ok = r.lampu_pada(f'portal_lampu0_{b}', tt) and not r.lampu_pada(f'portal_lampu1_{b}', tt)
+                    portal.append(bool(ok))
+    hijau_pernah = any(r['nama'].startswith('portal_lampu1_') and r['nyala'] == '1' for r in r.vis)
+    return {'menara': cek, 'menara_lulus': bool(cek and all(c['lulus'] for c in cek)),
+            'portal_beku_merah': bool(all(portal)) if portal else None, 'portal_hijau_pernah': hijau_pernah,
+            'lulus': bool(cek and all(c['lulus'] for c in cek) and (not portal or all(portal)))}
+
+
+# ------------------------------------------------------------------ K-H8 invarian
+def k_h8(r: Run, proses=8) -> dict:
+    sel = slice(0, len(r.q), A.LANGKAH_CEK)
+    aman = A.paralel(A._validasi_potong, r.q[sel], proses)
+    celah = A.paralel(A._celah_potong, r.q[sel], proses)
+    d_obj = celah_objek(r, -1, r.ts[-1] + 1)
+    # 0 terpasang saat SIAP_HOME
+    pel_home = []
+    for i, (t, k) in enumerate(r.transisi('lengan')):
+        if k != 'SIAP_HOME' or t <= 0:
+            continue
+        j = r.i_pose(t + 0.1)
+        lek = [nm for nm in r.kubus if r.lekat(nm)[j]]
+        if lek:
+            pel_home.append((t, lek))
+    rss = [float(x['rss_gz_mb']) for x in csv.DictReader((r.folder / 'rtf.csv').open()) if x['rss_gz_mb']]
+    rss = [x for x in rss if math.isfinite(x)]
+    out = {'validasi_gagal': int((~aman).sum()), 'celah_link_min_m': float(celah[:, 0].min()),
+           'celah_gripper_min_m': float(celah[:, 1].min()), **d_obj, 'kubus_model': len(r.kubus),
+           'terpasang_saat_home': pel_home, 'tumpukan': tumpukan(r)[:5], 'kode': r.st['kode'],
+           'rss_awal_mb': rss[0] if rss else None, 'rss_akhir_mb': rss[-1] if rss else None,
+           'pemulihan': pemulihan(r), 'referensi': referensi_kontinu(r)}
+    out['rss_beda_mb'] = (rss[-1] - rss[0]) if rss else None
+    out['lulus'] = bool(out['validasi_gagal'] == 0 and out['celah_link_min_m'] >= AM.CELAH
+                        and out['celah_gripper_min_m'] >= AM.CELAH and d_obj['objek_sabuk_min_m'] >= AM.CELAH_OBJEK_SABUK
+                        and d_obj['objek_lain_min_m'] >= AM.CELAH and len(r.kubus) == 8 and not pel_home
+                        and not out['tumpukan'] and r.st['kode'] == 0 and out['rss_beda_mb'] is not None
+                        and out['rss_beda_mb'] < RSS_MAKS and out['pemulihan'] is not None
+                        and out['pemulihan']['lulus'])
+    return out
+
+
+def analisis(folder: Path, produksi: bool = False) -> dict:
+    r = Run(folder)
+    h = {'label': Path(folder).name, 'status': {k: r.st.get(k) for k in ('kode', 'selesai', 'transfer_selesai',
+                                                                          'keadaan_akhir', 'peristiwa')},
+         'referensi': referensi_kontinu(r), 'K-H2': k_h2(r), 'K-H3': k_h3(r), 'K-H4': k_h4(r), 'K-H5': k_h5(r),
+         'K-H6': k_h6(r), 'K-H7': k_h7(r)}
+    if produksi:
+        h['produksi'] = A.analisis(Path(folder))
+        h['produksi'].pop('transfer', None)
+    return h
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    folder = Path(argv[0])
+    h = analisis(folder, '--produksi' in argv)
+    if '--acak' in argv:
+        h['K-H8'] = k_h8(Run(folder))
+    (folder / 'analisis_hmi.json').write_text(json.dumps(h, indent=1, default=str))
+    print(json.dumps({k: (v if k in ('referensi',) else
+                          [x.get('lulus') for x in v] if isinstance(v, list) else
+                          v.get('lulus') if isinstance(v, dict) else v)
+                      for k, v in h.items() if k != 'status'}, default=str))
+
+
+if __name__ == '__main__':
+    main()

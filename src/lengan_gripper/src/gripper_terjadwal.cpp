@@ -148,6 +148,11 @@ public:
     if (!topik.empty())
       node_.Subscribe(topik, &GripperTerjadwal::terima_perintah, this);
     if (e->HasElement("sel_aktif")) baca_sel(e->GetElement("sel_aktif"));
+    auto bv = e->Get<std::string>("berkas_visual", "").first;
+    if (!bv.empty()) {
+      f_visual_.open(bv);
+      f_visual_ << "t_sim,nama,nyala,r,g,b\n" << std::setprecision(12);
+    }
     std::istringstream ss(e->Get<std::string>("sendi", "joint1 joint2 joint3").first);
     for (std::string s; ss >> s;) nama_sendi_.push_back(s);
     for (auto o = e->FindElement("objek"); o; o = o->GetNextElement("objek"))
@@ -197,8 +202,11 @@ public:
     if (!siap(_ecm)) return;
     if (!berkas_perintah_.empty() && _info.iterations % 10 == 0) baca_berkas_perintah();
     terapkan_perintah(t, _info.iterations);
+    t_sekarang_ = t;
+    if (!tertunda_.empty()) terapkan_tertunda(t, _info.iterations);
     for (auto &k : kejadian_) {
       if (k.selesai) continue;
+      if (beku_ && konveyor(k)) { tahan_beku(k, _ecm); continue; }   // mode panel: konveyor beku
       if (k.jenis == "gerak") { gerak(k, t, dt, _ecm); continue; }
       if (k.jenis == "putar") { putar(k, t, dt, _ecm); continue; }
       if (t + 1e-9 < k.t) continue;
@@ -263,6 +271,24 @@ private:
         if (f_kejadian_.is_open())
           f_kejadian_ << "batal,-," << tb << "," << t << "," << it << "," << (tb >= t ? 1 : 0) << "," << n
                       << ",nan,nan,nan" << std::endl;
+      } else if (perintah == "jeda" || perintah == "lanjut") {
+        // mode panel: beku / lanjut konveyor pada waktu simulasi tb (atau segera bila sudah lewat)
+        double tb = NAN;
+        ss >> tb;
+        if (!ss.fail()) tertunda_.emplace_back(perintah, tb);
+      } else if (perintah == "batal_pilih") {
+        // mode panel: batalkan kejadian belum mulai dengan jenis dan objek tertentu ("*" = semua), t >= tb
+        std::string jenis, objek;
+        double tb = NAN;
+        ss >> jenis >> objek >> tb;
+        int n = 0;
+        if (!ss.fail())
+          for (auto &k : kejadian_)
+            if (!k.selesai && !k.aktif && k.t >= tb - 1e-9 && (jenis == "*" || k.jenis == jenis) &&
+                (objek == "*" || k.objek == objek)) { k.selesai = true; ++n; }
+        if (f_kejadian_.is_open())
+          f_kejadian_ << "batal_pilih," << jenis << ":" << objek << "," << tb << "," << t << "," << it << ","
+                      << (ss.fail() ? 0 : 1) << "," << n << ",nan,nan,nan" << std::endl;
       } else if (perintah == "tambah") {
         Kejadian kj;
         ss >> kj.jenis >> kj.objek >> kj.t >> kj.t_akhir >> kj.vx >> kj.vy >> kj.x >> kj.y >> kj.z >> kj.yaw;
@@ -276,6 +302,53 @@ private:
     if (tambah_ada)
       std::stable_sort(kejadian_.begin(), kejadian_.end(),
                        [](const Kejadian &a, const Kejadian &b) { return a.t < b.t; });
+  }
+
+  // ---------------------------------------------------------------- mode panel: beku konveyor
+  static bool konveyor(const Kejadian &k)
+  {
+    return k.jenis == "gerak" || k.jenis == "putar" || k.jenis == "pindah";
+  }
+
+  void tahan_beku(Kejadian &k, EntityComponentManager &_ecm)
+  {
+    // kejadian konveyor yang belum mulai ditunda; yang aktif ditahan dengan perintah kecepatan nol
+    if (!k.aktif) return;
+    auto it_o = objek_.find(k.objek);
+    if (it_o == objek_.end()) return;
+    atur_kecepatan(it_o->second.model, gz::math::Vector3d::Zero, _ecm);
+    k.v_ada = false;
+  }
+
+  void terapkan_tertunda(double t, uint64_t it)
+  {
+    size_t i = 0;
+    for (; i < tertunda_.size() && t + 1e-9 >= tertunda_[i].second; ++i) {
+      const auto &[perintah, tb] = tertunda_[i];
+      double delta = NAN;
+      bool ok = false;
+      if (perintah == "jeda" && !beku_) {
+        beku_ = true;
+        t_jeda_ = t;
+        ok = true;
+      } else if (perintah == "lanjut" && beku_) {
+        delta = t - t_jeda_;
+        for (auto &k : kejadian_) {
+          if (k.selesai || !konveyor(k)) continue;
+          if (!k.aktif) k.t += delta;
+          k.t_akhir += delta;
+          if (k.jenis == "putar" && k.aktif) k.t0 += delta;
+        }
+        std::stable_sort(kejadian_.begin(), kejadian_.end(),
+                         [](const Kejadian &a, const Kejadian &b) { return a.t < b.t; });
+        beku_ = false;
+        ok = true;
+      }
+      if (f_kejadian_.is_open())
+        f_kejadian_ << perintah << ",-," << tb << "," << t << "," << it << "," << (ok ? 1 : 0) << "," << delta
+                    << ",nan,nan,nan" << std::endl;
+    }
+    tertunda_.erase(tertunda_.begin(), tertunda_.begin() + static_cast<long>(i));
   }
 
   void pindah(Kejadian &k, double t, uint64_t it, EntityComponentManager &_ecm)
@@ -481,6 +554,9 @@ private:
     auto lama = keadaan_lampu_.find(nama);
     if (lama != keadaan_lampu_.end() && lama->second == kunci) return;
     keadaan_lampu_[nama] = kunci;
+    if (f_visual_.is_open())          // mode panel: log setiap perubahan lampu (bukti K-H7)
+      f_visual_ << t_sekarang_ << "," << nama << "," << (nyala ? 1 : 0) << "," << c.R() << "," << c.G() << ","
+                << c.B() << std::endl;
     const double f = nyala ? 1.0 : redup_;
     gz::math::Color d(c.R() * f, c.G() * f, c.B() * f, 1);
     gz::math::Color em = nyala ? gz::math::Color(0.9 * c.R(), 0.9 * c.G(), 0.9 * c.B(), 1)
@@ -691,6 +767,11 @@ private:
   std::vector<SabukAktif> sabuk_;
   std::map<std::string, Entity> visual_;
   std::map<std::string, std::pair<double, bool>> keadaan_lampu_;
+  // mode panel (hanya aktif lewat perintah jeda/lanjut/batal_pilih dan parameter berkas_visual)
+  bool beku_{false};
+  double t_jeda_{0.0}, t_sekarang_{0.0};
+  std::vector<std::pair<std::string, double>> tertunda_;
+  std::ofstream f_visual_;
 };
 }  // namespace lengan_gripper
 

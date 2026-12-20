@@ -469,7 +469,8 @@ def main(argv=None):
                     help='satu run dengan jendela Gazebo untuk ditonton (folder gui/, tidak dipakai metrik)')
     ap.add_argument('--kamera', default=KAMERA,
                     help='pose kamera awal --gui (nama tata_letak.POSE_KAMERA atau 6 angka skala 1)')
-    ap.add_argument('--n', type=int, default=10)
+    ap.add_argument('--n', type=int, default=None,
+                    help='jumlah siklus/transfer (bawaan 10; --panel: batas transfer, bawaan tanpa batas)')
     # mode produksi kontinu (FASE 2, docs/produksi_rancangan.md); tanpa --terus tidak ada yang berubah
     ap.add_argument('--terus', action='store_true', help='mode produksi kontinu (lihat produksi_jalan)')
     ap.add_argument('--durasi', type=float, default=0.0, help='--terus: berhenti bersih setelah t detik simulasi')
@@ -479,7 +480,28 @@ def main(argv=None):
     ap.add_argument('--kontroler', nargs='*', default=['pid_nominal', 'pid_tinggi', 'fuzzy'])
     ap.add_argument('--massa', nargs='*', type=float, default=[SK.massa(0.1), SK.massa(0.2)])
     ap.add_argument('--domain', type=int, default=int(os.environ.get('UJI_DOMAIN', 89)))   # <= 101
+    # mode panel kontrol HMI (docs/hmi_rancangan.md); tanpa --panel tidak ada yang berubah
+    ap.add_argument('--panel', action='store_true',
+                    help='mode panel kontrol (HMI, menyiratkan --terus): mulai diam, lengan dan konveyor menunggu '
+                         'Start dari panel GUI atau `gz topic -t /panel/perintah -m gz.msgs.StringMsg -p '
+                         '\'data: "lengan_start"\'`; perintah: lengan_start|lengan_stop|lengan_estop|konv_start|'
+                         'konv_stop|konv_estop|reset; status JSON di /panel/status')
+    ap.add_argument('--otomatis', action='store_true',
+                    help='hanya dengan --panel: kirim lengan_start dan konv_start pada t = 0 (panel tetap aktif)')
+    ap.add_argument('--skenario', default='', help='--panel: berkas JSON perintah uji (lihat panel_jalan.Skenario)')
     a = ap.parse_args(argv)
+    a.n_diberikan = a.n is not None
+    if a.n is None:
+        a.n = 10
+    if a.otomatis and not a.panel:
+        ap.error('--otomatis hanya bersama --panel')
+    if a.panel:
+        from lengan_pnp import panel_jalan as PNJ
+        if a.massa == ap.get_default('massa'):
+            a.massa = [SK.massa(0.2)]
+        if a.kontroler == ap.get_default('kontroler'):
+            a.kontroler = ['fuzzy']
+        return PNJ.jalankan(a)
     if a.terus:
         from lengan_pnp import produksi_jalan as PJ
         if a.massa == ap.get_default('massa'):
