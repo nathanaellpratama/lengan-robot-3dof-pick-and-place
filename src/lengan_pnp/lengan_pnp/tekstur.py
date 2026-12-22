@@ -275,10 +275,49 @@ def nomor(k: int, n: int = 160) -> Image.Image:
     return im
 
 
-TEKSTUR = {'lantai': lantai, 'bahaya': bahaya, 'sabuk': sabuk, 'stiker': stiker, 'dinding': dinding,
-           'jendela': jendela, 'layar': layar, 'tanda_listrik': tanda_listrik, 'tanda_gerak': tanda_gerak,
-           'tanda_apar': tanda_apar, 'tanda_p3k': tanda_p3k, 'papan_k3': papan_k3, 'nama_lemari': nama_lemari,
-           'teks_lantai': teks_lantai, **{f'nomor{k}': (lambda k=k: nomor(k)) for k in (1, 2, 3, 4)}}
+def _palet(nilai) -> Image.Image:
+    """Palet satu baris: petak ke-i = nilai(bahan ke-i) dalam 0..1 (urutan pabrik_mesh.PALET)."""
+    from lengan_pnp import pabrik_mesh as PM
+    a = np.zeros((16, PM.PETAK * PM.LEBAR_PALET, 3))
+    for i, b in enumerate(PM.PALET):
+        a[:, i * PM.PETAK:(i + 1) * PM.PETAK] = nilai(PM.BAHAN[b])
+    return Image.fromarray(np.round(a * 255).astype(np.uint8))
+
+
+def _srgb(c):
+    """Linear -> sRGB: warna SDF linear, sedangkan tekstur warna dibaca Gazebo sebagai sRGB."""
+    c = np.asarray(c, float)
+    return np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+PALET = {'palet_warna': lambda: _palet(lambda m: _srgb(m['rgb'])),
+         'palet_kasar': lambda: _palet(lambda m: m['kasar']),
+         'palet_logam': lambda: _palet(lambda m: m.get('logam', 0.0)),
+         'palet_emisi': lambda: _palet(lambda m: _srgb(m.get('emisi', (0, 0, 0))))}
+# Atlas semua tanda dan papan (satu tekstur, satu mesh): nama -> (pembuat, x, y) dalam piksel dari kiri atas.
+UKURAN_ATLAS = (1024, 512)
+ATLAS = {'k3': (papan_k3, 8, 8), 'nama': (nama_lemari, 536, 8), 'apar': (tanda_apar, 536, 88), 'p3k': (tanda_p3k, 704, 88),
+         'listrik': (tanda_listrik, 8, 308), 'gerak': (tanda_gerak, 176, 308),
+         **{f'nomor{k}': ((lambda k=k: nomor(k)), 344 + 168 * (k - 1), 308) for k in (1, 2, 3, 4)}}
+
+
+def tanda() -> Image.Image:
+    a = Image.new('RGB', UKURAN_ATLAS, (110, 112, 115))
+    for buat, x, y in ATLAS.values():
+        a.paste(buat().convert('RGB'), (x, y))
+    return a
+
+
+def kotak_tanda(nama: str) -> tuple[float, float, float, float]:
+    """(u0, v0, u1, v1) satu gambar di atlas; v = 0 di bawah."""
+    buat, x, y = ATLAS[nama]
+    w, h = buat().size
+    W, H = UKURAN_ATLAS
+    return x / W, 1 - (y + h) / H, (x + w) / W, 1 - y / H
+
+
+TEKSTUR = {**PALET, 'lantai': lantai, 'bahaya': bahaya, 'sabuk': sabuk, 'stiker': stiker, 'dinding': dinding,
+           'jendela': jendela, 'layar': layar, 'teks_lantai': teks_lantai, 'tanda': tanda}
 
 
 def semua_tekstur() -> dict:

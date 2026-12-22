@@ -21,24 +21,29 @@ SKENARIO = ('konveyor', 'meja')
 
 
 def _potongan(skenario):
-    """[(nama visual, titik n x 3 dalam meter dunia)] per potongan mesh dan bidang visual pabrik."""
+    """[(nama, titik n x 3 dalam meter dunia)] per potongan benda, bidang, garis, dan visual lantai pabrik."""
     out = []
-    isi = {k: f() for k, f in PM.KELOMPOK.items()}
-    for v in ET.fromstring(f'<a>{PB.visual_pabrik(skenario)}</a>').findall('visual'):
-        nama = v.get('name')
-        p = [float(x) for x in v.findtext('pose').split()]
-        R = SR._rpy_ke_mat(*p[3:])
-        uri = v.findtext('geometry/mesh/uri')
-        if uri:
-            kel, bahan = Path(uri).stem.split('-')
-            for vv, _ in isi[kel].isi[bahan]:
-                out.append((nama, vv / PM.S_NYATA * SK.S @ R.T + p[:3]))
+    z0 = np.array([0, 0, TP.z_lantai()])
+    r = SK.S / PM.S_NYATA
+    for b in PB.susunan(skenario):
+        if 'kelompok' in b:
+            R, d = PM._rot(0, 0, b['yaw']), np.array([b['x'], b['y'], b['z']])
+            for L in PM.kelompok(b['kelompok']).values():
+                out += [('pabrik_' + b['nama'], (v @ R.T + d) * r + z0) for v, _ in L]
         else:
-            n = [float(x) for x in v.findtext('geometry/plane/normal').split()]
-            a, b = (float(x) / 2 for x in v.findtext('geometry/plane/size').split())
-            sudut = np.array([[i * a, j * b, 0] for i in (-1, 1) for j in (-1, 1)])
-            out.append((nama, sudut @ (R @ SR._z_ke(n)).T + p[:3]))
+            out.append(('pabrik_' + b['nama'], PB.titik_bidang(b) * r + z0))
+    out += [('pabrik_garis', np.array([(a, b, z) for a in (x0, x1) for b in (y0, y1)]) * r + z0)
+            for x0, x1, y0, y1, z in PB.garis_lantai()]
+    for t in PB.visual_lantai_pabrik(skenario):
+        v = ET.fromstring(t)
+        p = [float(x) for x in v.findtext('pose').split()]
+        a, b = (float(x) / 2 for x in v.findtext('geometry/plane/size').split())
+        out.append((v.get('name'), np.array([[i * a, j * b, 0] for i in (-1, 1) for j in (-1, 1)]) + p[:3]))
     return out
+
+
+def _titik_obj(path):
+    return np.array([[float(x) for x in b.split()[1:]] for b in Path(path).read_text().splitlines() if b[:2] == 'v '])
 
 
 @pytest.fixture(scope='module', params=SKENARIO)
@@ -58,11 +63,54 @@ def test_hanya_visual_dan_nama_unik():
 
 def test_berkas_mesh_sama_dengan_generator():
     data = PM.semua()
-    assert {p.stem for p in MEDIA.glob('*.stl')} == set(data)
+    assert {p.stem for p in MEDIA.glob('*.obj')} == set(data)
     for nama, b in data.items():
-        assert (MEDIA / f'{nama}.stl').read_bytes() == b, f'{nama}: jalankan python3 -m lengan_pnp.pabrik_mesh --tulis'
+        assert (MEDIA / f'{nama}.obj').read_bytes() == b, f'{nama}: jalankan python3 -m lengan_pnp.pabrik_mesh --tulis'
         assert len(b) < PM.BATAS_BYTE
-    assert set(PB.BAHAN) >= {b for k in PM.KELOMPOK for b in PB.daftar_bahan(k)}
+    dipakai = {b for k in PM.KELOMPOK for b in PM.kelompok(k)}
+    assert dipakai <= set(PM.PALET) and len(PM.PALET) <= PM.LEBAR_PALET
+
+
+def test_mesh_terpasang_sama_dengan_susunan(potongan):
+    """Yang dimuat Gazebo (visual -> berkas OBJ x skala + pose) menempati kotak yang sama dengan susunan()."""
+    sk, P = potongan
+    T = []
+    for v in ET.fromstring(f'<a>{PB.visual_pabrik(sk)}</a>').findall('visual'):
+        uri = v.findtext('geometry/mesh/uri')
+        if uri:
+            p = np.array([float(x) for x in v.findtext('pose').split()])
+            assert not p[3:].any()
+            T.append(_titik_obj(uri) * float(v.findtext('geometry/mesh/scale').split()[0]) + p[:3])
+    T = np.concatenate(T)
+    S = np.concatenate([v for n, v in P if n not in ('pabrik_zona_sel', 'pabrik_teks_lantai')])
+    assert np.allclose(T.min(0), S.min(0), atol=1e-5) and np.allclose(T.max(0), S.max(0), atol=1e-5)
+    assert np.allclose(np.unique(np.round(T, 3), axis=0).mean(0), np.unique(np.round(S, 3), axis=0).mean(0), atol=2e-3)
+
+
+def test_atlas_tanda_tidak_tumpang():
+    from lengan_pnp import tekstur as TX
+    K = [TX.kotak_tanda(n) for n in TX.ATLAS]
+    W, H = TX.UKURAN_ATLAS
+    for i, a in enumerate(K):
+        assert min(a) > 0 and max(a) < 1
+        for b in K[i + 1:]:
+            assert max(b[0] - a[2], a[0] - b[2]) * W >= 7.9 or max(b[1] - a[3], a[1] - b[3]) * H >= 7.9
+
+
+def test_palet_warna_per_bahan():
+    """Titik uv tiap bahan jatuh di petaknya sendiri dan warnanya (sRGB -> linear) = warna bahan."""
+    from lengan_pnp import tekstur as TX
+    a = np.asarray(TX.PALET['palet_warna']()) / 255
+    lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    for b, m in PM.BAHAN.items():
+        u, v = PM.uv_bahan(b)
+        assert np.allclose(lin[int(v * a.shape[0]), int(u * a.shape[1])], m['rgb'], atol=0.006), b
+
+
+def test_jumlah_visual_kecil():
+    """Memori GUI tumbuh dengan jumlah panggilan gambar (L11): pabrik <= 12 visual."""
+    for sk in SKENARIO:
+        assert PB.visual_pabrik(sk).count('<visual ') <= 12
 
 
 def test_di_luar_ruang_gerak_lengan(potongan):
@@ -157,3 +205,20 @@ def test_kamera_awal_membingkai_sel():
         d = np.array(t) - dari
         u, v = d @ kn / (d @ f) / math.tan(math.radians(30)), d @ at / (d @ f) / math.tan(math.radians(30)) * aspek
         assert abs(u) < 1 and abs(v) < 1, (t, u, v)
+
+
+def test_bayangan_hanya_dimatikan_untuk_detail_kecil():
+    """ringankan_bayangan: selain tag cast_shadows teks sama persis; benda besar dan jaring pagar tetap berbayang."""
+    t = TP.visual_sel('konveyor') + KV.visual_konveyor()
+    r = TP.ringankan_bayangan(t)
+    mati = '<cast_shadows>false</cast_shadows>'
+    assert r.replace(mati, '') == t.replace(mati, '')
+    V = re.findall(r'<visual name=.*?</visual>', r, flags=re.S)
+    tanpa = [v for v in V if mati in v]
+    assert len(tanpa) > 0.5 * len(V)
+    for v in tanpa:
+        assert 'jaring_' not in v
+        m = re.search(r'<box><size>([^<]+)</size>', v)
+        if m:
+            u = sorted(float(x) / SK.S for x in m[1].split())
+            assert u[2] < TP.BAYANGAN_MIN or (u[0] < TP.STRIP_TEBAL and u[1] < TP.STRIP_LEBAR)

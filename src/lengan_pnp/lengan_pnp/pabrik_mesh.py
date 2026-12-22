@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import argparse
 import math
-import struct
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +52,69 @@ def _loft(cincin: list[np.ndarray]):
     if np.einsum('ij,ij->i', t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() < 0:
         f = f[:, ::-1]
     return v, f
+
+
+# bahan: rgb, kasar, logam, lalu opsi emisi / transparansi / bayangan. Latar sengaja kusam dan dekat abu-abu;
+# warna jenuh hanya di sel (lengan biru, pagar kuning, lampu status) dan benda K3 kecil.
+BAHAN = {
+    'baja': dict(rgb=(0.36, 0.41, 0.46), kasar=0.55, logam=0.2),
+    'baja_gelap': dict(rgb=(0.22, 0.24, 0.27), kasar=0.6, logam=0.2),
+    'logam': dict(rgb=(0.58, 0.60, 0.62), kasar=0.35, logam=0.3),
+    'kusen': dict(rgb=(0.30, 0.33, 0.36), kasar=0.5),
+    'beton': dict(rgb=(0.52, 0.52, 0.51), kasar=0.95),
+    'pintu': dict(rgb=(0.55, 0.58, 0.60), kasar=0.5, logam=0.2),
+    'kuning': dict(rgb=(0.80, 0.62, 0.08), kasar=0.5),
+    'hitam': dict(rgb=(0.05, 0.05, 0.06), kasar=0.6),
+    'kabel': dict(rgb=(0.06, 0.06, 0.07), kasar=0.7),
+    'kabel_abu': dict(rgb=(0.42, 0.43, 0.45), kasar=0.7),
+    'kabel_oranye': dict(rgb=(0.75, 0.33, 0.06), kasar=0.6),
+    'rumah_lampu': dict(rgb=(0.62, 0.63, 0.64), kasar=0.4),
+    'lampu_gantung': dict(rgb=(1.0, 0.97, 0.90), kasar=0.4, emisi=(1.0, 0.96, 0.88)),
+    'kayu': dict(rgb=(0.50, 0.38, 0.25), kasar=0.9),
+    'kardus': dict(rgb=(0.52, 0.41, 0.29), kasar=0.9),
+    'kardus_tua': dict(rgb=(0.45, 0.35, 0.24), kasar=0.9),
+    'lakban': dict(rgb=(0.63, 0.55, 0.42), kasar=0.7),
+    'bak': dict(rgb=(0.28, 0.36, 0.44), kasar=0.6),
+    'plastik': dict(rgb=(0.86, 0.90, 0.93), kasar=0.12, transparansi=0.55),
+    'angkut': dict(rgb=(0.62, 0.30, 0.10), kasar=0.45, logam=0.1),
+    'rak_tiang': dict(rgb=(0.20, 0.28, 0.40), kasar=0.5, logam=0.1),
+    'rak_balok': dict(rgb=(0.66, 0.36, 0.15), kasar=0.5, logam=0.1),
+    'pipa_merah': dict(rgb=(0.55, 0.12, 0.10), kasar=0.5),
+    'pipa_biru': dict(rgb=(0.22, 0.38, 0.52), kasar=0.5),
+    'pipa_abu': dict(rgb=(0.55, 0.57, 0.58), kasar=0.4, logam=0.2),
+    'merah': dict(rgb=(0.72, 0.07, 0.06), kasar=0.4),
+    'merah_tua': dict(rgb=(0.52, 0.06, 0.05), kasar=0.4),
+    'hijau': dict(rgb=(0.08, 0.50, 0.18), kasar=0.4),
+    'biru': dict(rgb=(0.10, 0.28, 0.62), kasar=0.4),
+    'putih': dict(rgb=(0.86, 0.87, 0.87), kasar=0.5),
+    'panel_abu': dict(rgb=(0.60, 0.62, 0.63), kasar=0.5),
+    'panel_tepi': dict(rgb=(0.70, 0.71, 0.72), kasar=0.45),
+    'baki': dict(rgb=(0.40, 0.42, 0.44), kasar=0.4, logam=0.25),
+    'lemari': dict(rgb=(0.62, 0.64, 0.66), kasar=0.45),
+    'lemari_atap': dict(rgb=(0.40, 0.42, 0.45), kasar=0.5),
+    'sepatu': dict(rgb=(0.09, 0.08, 0.07), kasar=0.7),
+    'celana': dict(rgb=(0.10, 0.14, 0.24), kasar=0.9),
+    'kemeja': dict(rgb=(0.24, 0.34, 0.48), kasar=0.9),
+    'rompi': dict(rgb=(0.90, 0.36, 0.05), kasar=0.7),
+    'reflektif': dict(rgb=(0.86, 0.88, 0.86), kasar=0.25),
+    'kulit': dict(rgb=(0.66, 0.46, 0.34), kasar=0.7),
+    'rambut': dict(rgb=(0.07, 0.05, 0.04), kasar=0.9),
+    'helm': dict(rgb=(0.90, 0.90, 0.88), kasar=0.3),
+    'lensa_tirai': dict(rgb=(0.22, 0.03, 0.03), kasar=0.15),
+    'led_tirai': dict(rgb=(0.55, 0.36, 0.05), kasar=0.3),
+    'motor_gir': dict(rgb=(0.34, 0.36, 0.39), kasar=0.45, logam=0.2),
+    'motor_biru': dict(rgb=(0.14, 0.26, 0.44), kasar=0.45),
+    'papan_biru': dict(rgb=(0.07, 0.17, 0.36), kasar=0.5),
+    'garis': dict(rgb=(0.72, 0.56, 0.08), kasar=0.4),
+}
+TEMBUS = tuple(b for b, m in BAHAN.items() if m.get('transparansi'))      # bahan tembus: berkas terpisah
+PALET = sorted(BAHAN)                 # urutan petak pada tekstur palet (tekstur.palet_*)
+PETAK, LEBAR_PALET = 8, 64            # piksel per petak, jumlah petak
+
+
+def uv_bahan(bahan: str) -> tuple[float, float]:
+    """Titik tengah petak bahan pada palet satu baris (v = 0.5, jadi tidak peduli arah v)."""
+    return (PALET.index(bahan) + 0.5) / LEBAR_PALET, 0.5
 
 
 class Kelompok:
@@ -596,20 +659,58 @@ KELOMPOK = {
 
 
 # --------------------------------------------------------------------------- berkas
-def stl(bagian, nama: str) -> bytes:
+def segitiga(bagian) -> tuple[np.ndarray, np.ndarray]:
+    """(titik n x 3 x 3 pada skala 1, normal n x 3) dari potongan-potongan; segitiga tak berluas dibuang."""
     tri = np.concatenate([v[f] for v, f in bagian]) / S_NYATA
     n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    pj = np.linalg.norm(n, axis=1, keepdims=True)
-    baik = pj[:, 0] > 1e-14                                      # segitiga tak berluas dibuang
-    tri, n = tri[baik], (n / np.where(pj > 0, pj, 1))[baik]
-    data = np.zeros(len(tri), dtype=[('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')])
-    data['n'], data['v'] = np.round(n, 6) + 0.0, np.round(tri, 7) + 0.0
-    kepala = f'lengan_pnp pabrik {nama} (pabrik_mesh.py, skala 1)'.encode()[:80].ljust(80, b' ')
-    return kepala + struct.pack('<I', len(tri)) + data.tobytes()
+    pj = np.linalg.norm(n, axis=1)
+    baik = pj > 1e-14
+    return tri[baik], n[baik] / pj[baik, None]
+
+
+def obj(isi: dict, nama: str) -> bytes:
+    """Satu mesh OBJ untuk banyak bahan: tiap segitiga memakai titik tengah petak palet bahannya. Satu mesh per
+    kelompok (bukan per bahan) supaya jumlah panggilan gambar kecil (keputusan L11)."""
+    out = [f'# lengan_pnp pabrik {nama} (pabrik_mesh.py, skala 1)']
+    daftar_v, daftar_n, muka = {}, {}, []
+    bahan = sorted(isi)
+    for k, b in enumerate(bahan):
+        tri, n = segitiga(isi[b])
+        for t, m in zip(np.round(tri, 6) + 0.0, np.round(n, 4) + 0.0):
+            im = daftar_n.setdefault('%g %g %g' % tuple(m), len(daftar_n) + 1)
+            iv = [daftar_v.setdefault('%.7g %.7g %.7g' % tuple(p), len(daftar_v) + 1) for p in t]
+            muka.append('f ' + ' '.join(f'{i}/{k + 1}/{im}' for i in iv))
+    out += [f'v {v}' for v in daftar_v] + ['vt %.7g %.7g' % uv_bahan(b) for b in bahan]
+    out += [f'vn {n}' for n in daftar_n] + muka
+    return ('\n'.join(out) + '\n').encode()
+
+
+def obj_bidang(quad: list[tuple], nama: str) -> bytes:
+    """Mesh OBJ dari bidang-bidang bertekstur: (4 sudut, (u0, v0, u1, v1) dengan v = 0 di bawah gambar)."""
+    v, vt, vn, muka = [], [], [], []
+    for k, (p, (u0, v0, u1, v1)) in enumerate(quad):
+        p = p / S_NYATA
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        v += ['v %.7g %.7g %.7g' % tuple(np.round(a, 6) + 0.0) for a in p]
+        vt += ['vt %.7g %.7g' % a for a in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+        vn.append('vn %g %g %g' % tuple(np.round(n / np.linalg.norm(n), 4) + 0.0))
+        a = 4 * k + 1
+        muka += [f'f {i}/{i}/{k + 1} {j}/{j}/{k + 1} {m}/{m}/{k + 1}' for i, j, m in ((a, a + 1, a + 2), (a, a + 2, a + 3))]
+    return ('\n'.join([f'# lengan_pnp pabrik {nama} (pabrik.py, skala 1)'] + v + vt + vn + muka) + '\n').encode()
+
+
+@lru_cache(maxsize=None)
+def kelompok(nama: str) -> dict[str, list]:
+    """{bahan: potongan (v, f)} satu kelompok benda (di-cache)."""
+    return {b: L for b, L in sorted(KELOMPOK[nama]().isi.items())}
 
 
 def semua() -> dict[str, bytes]:
-    return {f'{k}-{b}': stl(isi, f'{k}-{b}') for k, buat in KELOMPOK.items() for b, isi in sorted(buat().isi.items())}
+    from lengan_pnp import pabrik
+    return pabrik.semua_mesh()
+
+
+NL_F = b'\nf '                         # awal baris muka (satu segitiga)
 
 
 def main(argv=None):
@@ -623,17 +724,17 @@ def main(argv=None):
     gagal = 0
     if a.tulis:
         folder.mkdir(parents=True, exist_ok=True)
-        for p in folder.glob('*.stl'):
+        for p in folder.glob('*.*'):
             if p.stem not in data:
                 p.unlink()
         for nama, b in data.items():
-            (folder / f'{nama}.stl').write_bytes(b)
+            (folder / f'{nama}.obj').write_bytes(b)
     for nama, b in data.items():
-        p = folder / f'{nama}.stl'
+        p = folder / f'{nama}.obj'
         ok = p.exists() and p.read_bytes() == b and len(b) < BATAS_BYTE
         gagal += not ok
-        print(f'{nama:28s} {(len(b) - 84) // 50:7d} segitiga {len(b) / 1024:8.0f} kB  {"OK" if ok else "BEDA"}')
-    print('total segitiga', sum((len(b) - 84) // 50 for b in data.values()), 'berkas', len(data))
+        print(f'{nama:28s} {b.count(NL_F):7d} segitiga {len(b) / 1024:8.0f} kB  {"OK" if ok else "BEDA"}')
+    print('total segitiga', sum(b.count(NL_F) for b in data.values()), 'berkas', len(data))
     return 1 if gagal else 0
 
 

@@ -185,6 +185,44 @@ def material(rgb, tekstur: str | None = None, emisi=None, kasar: float = 0.7, lo
     return f'<material><ambient>{s}</ambient><diffuse>{s}</diffuse>{e}{d}{pbr}</material>'
 
 
+BAYANGAN_MIN = 0.030                    # x s: benda dengan ukuran terbesar di bawah ini (12 cm di s = 4) tanpa bayangan
+STRIP_TEBAL, STRIP_LEBAR = 0.004, 0.020   # x s: strip/celah tipis yang menempel pada benda lain
+
+
+def _bayangan_tak_perlu(v: str) -> bool:
+    """True bila bayangan visual ini tidak terlihat: benda kecil, strip tipis, baut/mur, atau tempelan datar."""
+    import re
+    def angka(tag):                                                                    # noqa: E306
+        m = re.search(f'<{tag}>([^<]+)</{tag}>', v)
+        return [float(x) / SK.S for x in m[1].split()] if m else []
+    if '<box>' in v:
+        u = angka('size')
+    elif '<cylinder>' in v:
+        d = 2 * angka('radius')[0]
+        u = [d, d] + angka('length')
+    elif '<sphere>' in v:
+        u = [2 * angka('radius')[0]] * 3
+    elif '<plane>' in v:
+        return 'jaring_' not in v                   # stiker, garis, tulisan; jaring pagar tetap berbayang
+    else:
+        return 'k_baut.stl' in v or 'k_mur.stl' in v
+    u.sort()
+    return u[2] < BAYANGAN_MIN or (u[0] < STRIP_TEBAL and u[1] < STRIP_LEBAR)
+
+
+def ringankan_bayangan(teks: str) -> str:
+    """Matikan bayangan detail kecil di seluruh SDF world (keputusan L11). Tiap benda berbayang digambar lagi untuk
+    peta bayangan, dan driver grafis WSL membocorkan memori GUI per benda per frame. Bentuk/warna tidak berubah."""
+    import re
+    def ganti(m):                                                                      # noqa: E306
+        v = m[0]
+        if '<cast_shadows>' in v or not _bayangan_tak_perlu(v):
+            return v
+        i = v.index('>') + 1
+        return v[:i] + '<cast_shadows>false</cast_shadows>' + v[i:]
+    return re.sub(r'<visual name=.*?</visual>', ganti, teks, flags=re.S)
+
+
 def kotak(nama, x, y, z, sx, sy, sz, rgb, yaw=0.0, **m) -> str:
     """Kotak visual; ukuran dan posisi sudah dalam meter (sudah dikali s)."""
     return (f'<visual name="{nama}"><pose>{x!r} {y!r} {z!r} 0 0 {yaw!r}</pose>'

@@ -217,7 +217,8 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
     dasar = _lantai_industri(dasar, skenario)
     dasar = _matahari(dasar)
     blok = blok.replace('<background>0.75 0.8 0.85 1</background>', '<background>0.70 0.74 0.78 1</background>')
-    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(skenario), 1)
+    return TP.ringankan_bayangan(
+        dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(skenario), 1))
 
 
 def _matahari(dasar: str) -> str:
