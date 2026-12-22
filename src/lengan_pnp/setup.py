@@ -16,6 +16,7 @@ setup(
         ('share/' + paket + '/launch', glob('launch/*.launch.py')),
         ('share/' + paket + '/rviz', glob('rviz/*.rviz')),
         ('share/' + paket + '/media', glob('media/*.png')),
+        ('share/' + paket + '/media/pabrik', glob('media/pabrik/*.stl')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

@@ -73,7 +73,9 @@ def sumber() -> dict[str, str]:
     from lengan_pnp import tata_letak as TL
     dasar = (Path(get_package_share_directory('lengan_gazebo')) / 'worlds' / 'lengan.sdf').read_text()
     gui = '<!-- GUI plugins --><plugin><camera_pose>0 0 0 0 0 0</camera_pose></plugin>'
-    world = TL.sdf_world(dasar, gui, TL.pose_kamera(*TL.POSE_KAMERA['depan_miring']))
+    # penanda dalam komentar: sdf_world memilih skenario sel konveyor (model konveyor dihitung terpisah di bawah)
+    world = TL.sdf_world(dasar, gui, TL.pose_kamera(*TL.POSE_KAMERA['depan_miring']),
+                         '<!-- <model name="konveyor"> -->')
     xacro = os.path.join(get_package_share_directory('lengan_pnp'), 'urdf', 'lengan_pnp.urdf.xacro')
     urdf = subprocess.run(['xacro', xacro, f'skala:={SK.S:g}', 'gripper:=true', 'tampilan:=industri',
                            'controllers:=/x.yaml'], check=True, capture_output=True, text=True).stdout

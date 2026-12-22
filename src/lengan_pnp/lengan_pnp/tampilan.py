@@ -617,10 +617,10 @@ def z_lantai() -> float:
 
 
 def visual_lantai() -> str:
-    """Pengganti visual lantai world tahap 3: bidang bertekstur beton + grid, LANTAI_SISI x s,
+    """Pengganti visual lantai world tahap 3: bidang bertekstur beton epoksi (visual5), LANTAI_SISI x s,
     diturunkan ke z_lantai() (collision lantai tetap di z = 0)."""
     L = _p(LANTAI_SISI)
-    return bidang('visual', 0.0, 0.0, z_lantai(), L, L, (1, 1, 1), tekstur='lantai', kasar=0.9)
+    return bidang('visual', 0.0, 0.0, z_lantai(), L, L, (1, 1, 1), tekstur='lantai', kasar=0.35)
 
 
 def visual_pedestal() -> list[str]:
@@ -985,13 +985,13 @@ def lampu(skenario: str = 'konveyor') -> str:
 
 
 def _lampu() -> str:
-    out = (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
+    out = (f'<light type="directional" name="lampu_isi_depan"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
            f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>{ISI_DIFUS} {ISI_DIFUS} {ISI_DIFUS * 1.05:.3g} 1</diffuse>'
            f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
     z = _p(-DALAM + PAGAR_TINGGI + LAMPU_KERJA_TINGGI)
     for i, u in enumerate(lampu_kerja_u()):
         c = ' '.join(f'{0.55 * w:.3g}' for w in WARNA_LAMPU)
-        out += (f'<light type="spot" name="lampu_kerja_{i}"><cast_shadows>false</cast_shadows>'
+        out += (f'<light type="spot" name="lampu_kerja_{i}"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
                 f'<pose>{_p(u)} {_p(sel()["y_belakang"] - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
                 f'<specular>0.1 0.1 0.1 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction>'
                 f'<attenuation><range>{_p(2.5)}</range><constant>0.5</constant><linear>0.01</linear>'

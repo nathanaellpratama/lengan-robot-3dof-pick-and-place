@@ -10,9 +10,10 @@ Argumen:
     massa_objek:=<kg>        massa kubus (> 0; bawaan 0.1 kg x s^3)
     meja:=true|false         meja kerja + zona (visual saja)
     tambahan:=<berkas>       potongan SDF (objek + plugin G2 terjadwal), dipakai lengan_pnp.misi
-    kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: depan_miring (bawaan, seluruh sel), atas, samping,
-                             meja, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
+    kamera:=<nama>|x,y,z,x,y,z  pose kamera GUI/foto: pabrik (bawaan, sel + gedung), depan_miring, atas,
+                             samping, meja, dekat_*, atau 6 angka (dari -> ke, ukuran skala 1 dikali s)
     foto:=<folder>           mode foto: kamera virtual (Sensors, render tanpa layar) menyimpan PNG 2 Hz
+    gui_lengkap:=true        tampilkan juga Entity Tree, Component Inspector, dan toolbar bawaan Gazebo
     rviz:=true               RViz2 (rviz/pnp.rviz, ukuran tampilan dikali s) + penanda meja/kubus + jejak + sel
                              ujung (node jejak_ujung; hapus: ros2 service call /jejak_ujung/reset std_srvs/srv/Empty)
     gui, params_kontroler, massa_beban, q1_awal..q3_awal: sama dengan kontrol.launch.py
@@ -91,12 +92,14 @@ PANEL_GUI = ('\n<plugin filename="PanelKontrol" name="Panel kontrol"><gz-gui><ti
              '<property type="double" key="width">300</property></gz-gui></plugin>\n')
 
 
-def tulis_world(foto: str, tambahan: str = '', kamera: str = '', panel: bool = False) -> str:
+def tulis_world(foto: str, tambahan: str = '', kamera: str = '', panel: bool = False, lengkap: bool = False) -> str:
     """World tahap 7 ditulis saat launch (pose kamera bergantung skala). Fisika = lengan.sdf tahap 3."""
     dasar = open(os.path.join(get_package_share_directory('lengan_gazebo'), 'worlds', 'lengan.sdf')).read()
     from ament_index_python.packages import get_package_prefix
     gui = open(os.path.join(get_package_prefix('gz_sim_vendor'), 'opt', 'gz_sim_vendor', 'share', 'gz',
                             'gz-sim8', 'gui', 'gui.config')).read()
+    if not lengkap:
+        gui = TL.gui_ringkas(gui)
     if panel:
         gui = gui.rstrip() + PANEL_GUI
     pose = TL.pose_kamera(*TL.kamera_dari_teks(kamera))     # nama atau 'x,y,z,x,y,z' (skala 1)
@@ -104,6 +107,7 @@ def tulis_world(foto: str, tambahan: str = '', kamera: str = '', panel: bool = F
     teks = TL.sdf_world(dasar, gui, pose, ekstra)
     f = os.path.join(tempfile.mkdtemp(prefix='lengan_pnp_'), 'lengan_pnp.sdf')
     open(f, 'w').write(teks)
+    open(os.path.join(os.path.dirname(f), 'gui.config'), 'w').write(TL.gui_kamera(gui, pose))
     return f
 
 
@@ -124,9 +128,12 @@ def buat_gazebo(context):
     foto = LaunchConfiguration('foto').perform(context)
     panel = LaunchConfiguration('panel').perform(context) == 'true'
     world = tulis_world(foto, LaunchConfiguration('tambahan').perform(context),
-                        LaunchConfiguration('kamera').perform(context), panel)
+                        LaunchConfiguration('kamera').perform(context), panel,
+                        LaunchConfiguration('gui_lengkap').perform(context) == 'true')
     gui = LaunchConfiguration('gui').perform(context) == 'true'
     gz_args = ('' if gui else '-s ') + ('--headless-rendering ' if foto and not gui else '') + '-v 2 ' + world
+    if gui:                               # ukuran jendela hanya dibaca dari --gui-config, bukan dari SDF
+        gz_args += ' --gui-config ' + os.path.join(os.path.dirname(world), 'gui.config')
     awal = []
     if panel:
         from ament_index_python.packages import get_package_prefix
@@ -170,6 +177,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('panel', default_value='false'),
+        DeclareLaunchArgument('gui_lengkap', default_value='false',
+                              description='true: Entity Tree, Component Inspector, dan toolbar bawaan ditampilkan'),
         DeclareLaunchArgument('rviz', default_value='false'),
         DeclareLaunchArgument('gripper', default_value='true'),
         DeclareLaunchArgument('objek', default_value='true'),
@@ -181,8 +190,8 @@ def generate_launch_description():
         DeclareLaunchArgument('params_kontroler', default_value=''),
         DeclareLaunchArgument('massa_beban', default_value='0.0'),
         DeclareLaunchArgument('foto', default_value='', description='folder PNG kamera virtual'),
-        DeclareLaunchArgument('kamera', default_value='depan_miring',
-                              description="pose kamera: depan_miring|atas|samping|meja atau 'x,y,z,x,y,z' "
+        DeclareLaunchArgument('kamera', default_value=TL.KAMERA_GUI,
+                              description="pose kamera: pabrik|depan_miring|atas|samping|meja|dekat_* atau 'x,y,z,x,y,z' "
                                           "(dari, ke; skala 1, dikali s)"),
         DeclareLaunchArgument('tambahan', default_value='',
                               description='berkas potongan SDF (objek + plugin G2) yang disisipkan ke world'),
