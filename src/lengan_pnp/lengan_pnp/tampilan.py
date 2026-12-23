@@ -1010,8 +1010,15 @@ def visual_sel(skenario: str = 'konveyor') -> str:
 AMBIENT_SCENE = 0.30          # sebelumnya 0.45
 MATAHARI_DIFUS = 0.95         # sebelumnya 0.8 (world tahap 3; diganti hanya di world sel)
 MATAHARI_ARAH = (-0.45, 0.30, -0.84)   # sebelumnya (-0.5, 0.1, -0.9): bayangan jatuh ke depan-kanan
-ISI_DIFUS = 0.20              # lampu isi terarah (sebelumnya 0.28)
-PENGISI_DIFUS = 0.22          # lampu titik pengisi (sebelumnya 0.35)
+# visual6 M1: SEMUA lampu harus terarah (directional). Lampu titik/sorot tanpa bayangan dihitung Ogre lewat jalur
+# Forward+ (daftar lampu per petak layar, tiga salinan penyangga yang diputar per frame). Pada driver Mesa d3d12
+# (WSLg), setelah jendela terbuka beberapa menit, salah satu salinan sesaat terbaca kosong: seluruh lampu titik dan
+# sorot hilang tepat satu frame (kedip). Lampu terarah dikirim lewat jalur lain dan tidak terdampak. Kuatnya
+# dicocokkan (NNLS) dengan gambar sebelum visual6 pada kamera `pabrik`.
+ISI_DIFUS = 0.34              # lampu isi terarah dari depan (sebelum visual6: 0.20)
+PENGISI_DIFUS = 0.20          # lampu pengisi terarah dari kanan (sebelum visual6: lampu titik 0.22)
+PENGISI_ARAH = (-0.80, 0.25, -0.50)
+KERJA_DIFUS = 0.075           # tiap lampu kerja (sebelum visual6: lampu sorot 0.55 berjangkauan 2.5 x s)
 LAMPU_KERJA_TINGGI = 0.05     # di atas puncak pagar (skala 1)
 WARNA_LAMPU = (1.0, 0.96, 0.88)
 
@@ -1028,14 +1035,11 @@ def _lampu() -> str:
            f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
     z = _p(-DALAM + PAGAR_TINGGI + LAMPU_KERJA_TINGGI)
     for i, u in enumerate(lampu_kerja_u()):
-        c = ' '.join(f'{0.55 * w:.3g}' for w in WARNA_LAMPU)
-        out += (f'<light type="spot" name="lampu_kerja_{i}"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
+        c = ' '.join(f'{KERJA_DIFUS * w:.3g}' for w in WARNA_LAMPU)
+        out += (f'<light type="directional" name="lampu_kerja_{i}"><visualize>false</visualize>'
+                f'<cast_shadows>false</cast_shadows>'
                 f'<pose>{_p(u)} {_p(sel()["y_belakang"] - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
-                f'<specular>0.1 0.1 0.1 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction>'
-                f'<attenuation><range>{_p(2.5)}</range><constant>0.5</constant><linear>0.01</linear>'
-                f'<quadratic>0.0</quadratic></attenuation>'
-                f'<spot><inner_angle>0.5</inner_angle><outer_angle>1.1</outer_angle><falloff>1.0</falloff></spot>'
-                '</light>')
+                f'<specular>0.03 0.03 0.03 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction></light>')
     return out
 
 

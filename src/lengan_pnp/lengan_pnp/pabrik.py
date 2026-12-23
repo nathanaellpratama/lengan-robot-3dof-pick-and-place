@@ -206,7 +206,7 @@ def visual_lantai_pabrik(skenario: str) -> list[str]:
     x0, x1, y0, y1 = (q * g[k] for k in ('x_kiri', 'x_kanan', 'y_depan', 'y_belakang'))
     xc, yc, zl = (x0 + x1) / 2, (y0 + y1) / 2, TP.z_lantai()
     v = [TP.bidang('pabrik_zona_sel', _m(xc), _m(yc), zl + _m(0.0002), _m(x1 - x0), _m(y1 - y0),
-                   (0.30, 0.34, 0.38), kasar=0.4),
+                   (0.40, 0.45, 0.50), kasar=0.4),
          TP.bidang('pabrik_teks_lantai', _m(xc), _m(y0 - 0.55), zl + _m(0.0012), _m(2.6), _m(0.40), (1, 1, 1),
                    tekstur='teks_lantai', kasar=0.6)]
     return [t.replace('<pose>', '<cast_shadows>false</cast_shadows><pose>', 1) for t in v]
