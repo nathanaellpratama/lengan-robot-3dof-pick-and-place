@@ -117,7 +117,7 @@ q_3 = \mp\arccos(\cos q_3)
 $$
 
 $$
-q_2 = \mathrm{atan2}(s, \rho) - \mathrm{atan2}\left(L_3\sin q_3,\thickspace L_2 + L_3\cos q_3\right)
+q_2 = \mathrm{atan2}(s, \rho) - \mathrm{atan2}\left(L_3\sin q_3, L_2 + L_3\cos q_3\right)
 $$
 
 - Tanda $q_3$ memilih **siku atas** ($q_3 \lt 0$) atau siku bawah. Sampai empat solusi dihitung (bahu depan/belakang × siku atas/bawah).
