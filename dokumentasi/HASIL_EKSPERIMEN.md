@@ -2,9 +2,13 @@
 
 Tiga kontroler dibandingkan dengan struktur, lintasan, laju loop, dan beban yang sama. Yang berbeda hanya cara menentukan gain (rinciannya di [RANCANGAN.md](RANCANGAN.md#6-kontroler-sendi)):
 
-- **PID nominal**: gain tetap dari penempatan kutub.
-- **PID tinggi**: gain tetap 1,5 Kp, Ki, dan 2 Kd dari nominal.
-- **PID-fuzzy**: gain berubah menurut galat dan laju galat.
+| Kontroler | Kp | Ki | Kd |
+|---|---|---|---|
+| **PID nominal** | 1 × Kp0 | 1 × Ki0 | 1 × Kd0 |
+| **PID tinggi** | **1,5 × Kp0** | **1 × Ki0** (tidak dinaikkan) | **2 × Kd0** |
+| **PID-fuzzy** | berubah, 1–1,5 × Kp0 | berubah, 0,5–1 × Ki0 | berubah, 1–2 × Kd0 |
+
+Kp0, Ki0, dan Kd0 adalah gain PID nominal dari penempatan kutub, berbeda untuk tiap sendi dan skala. Pengalinya sama untuk ketiga sendi dan kedua skala. Gain PID tinggi tetap sepanjang gerakan, dan setiap pengalinya sama dengan batas atas PID-fuzzy.
 
 ## Kesimpulan
 
@@ -14,9 +18,11 @@ Tiga kontroler dibandingkan dengan struktur, lintasan, laju loop, dan beban yang
 |---|---|---|
 | Pelacakan tanpa derau, semua beban | PID tinggi | di tengah, lebih baik dari nominal |
 | Beban terberat (25,6 kg) | PID tinggi | misi 20/20; PID nominal 15/20 |
-| Sensor berderau | PID nominal | getaran di atas ambang pada 5 dari 5 benih |
+| Sensor berderau: misi pick and place **skala 4**, objek 6,4 kg, 5 benih ([bagian 4](#4-sensor-berderau-skala-4)) | PID nominal | getaran di atas ambang pada 5 dari 5 benih |
 | Beban hilang mendadak, pulih ke 0,4 mm | PID nominal (6,4 dan 12,8 kg) | paling lambat pada 12,8 kg |
 | Overshoot pada lompatan referensi | PID-fuzzy | 45% → 17% (skala 1, tanpa beban) |
+
+Baris sensor berderau hanya berlaku untuk skenario itu. Dengan beban terpasang tetap di ujung lengan, PID-fuzzy berhasil 5/5 pada skala 1 ([bagian 1](#1-lengan-kecil-skala-1-beban-tetap-di-ujung)) dan 3/5 pada skala 4 ([bagian 2](#2-lengan-besar-skala-4-beban-tetap-di-ujung)). PID nominal tetap yang getarannya terkecil di ketiganya.
 
 Keunggulan PID-fuzzy atas PID nominal **kemungkinan** berasal dari gain yang lebih besar saat galat besar, bukan dari penjadwalannya: PID tinggi yang memakai kelipatan gain itu secara tetap sudah memberi galat lebih kecil. Ini dugaan. Untuk mengujinya perlu pembanding lain, misalnya gain tetap setara rata-rata gain fuzzy.
 
@@ -176,12 +182,15 @@ Urutan kontroler sama di kedua jalur. Jalur B lebih cepat **dan** berhenti di se
 
 ## 7. Konveyor dan produksi kontinu (skala 4)
 
-| Uji (12,8 kg) | PID nominal | PID tinggi | PID-fuzzy |
-|---|---|---|---|
-| konveyor bergantian, 10 siklus | 10/10 | 10/10 | 10/10 |
-| produksi kontinu, transfer berhasil | 30/30 | 30/30 | 100/100 |
-| galat ujung maksimum, produksi (mm) | 7,42 | 4,87 | 6,00 |
-| RMSE ujung, produksi (mm) | 0,64 | 0,44 | 0,53 |
+| Uji | Massa | PID nominal | PID tinggi | PID-fuzzy |
+|---|---|---|---|---|
+| konveyor bergantian, siklus berhasil | 6,4 kg | 10/10 | 10/10 | 10/10 |
+| | 12,8 kg | 10/10 | 10/10 | 10/10 |
+| produksi kontinu, transfer berhasil | 12,8 kg | 30/30 | 30/30 | 100/100 |
+| galat ujung maksimum, produksi (mm) | 12,8 kg | 7,42 | 4,87 | 6,00 |
+| RMSE ujung, produksi (mm) | 12,8 kg | 0,64 | 0,44 | 0,53 |
+
+- Total konveyor bergantian **60/60 siklus** = 3 kontroler × 2 massa × 10 siklus, dari enam run.
 
 - Waktu siklus median 24,87 s, dibanding 29,98 s pada mode bergantian yang selalu kembali ke HOME. Waktunya sama untuk semua kontroler karena jadwalnya tetap.
 - **100/100 bukan ukuran keandalan.** Run-nya deterministik dan siklusnya berulang, jadi angka ini hanya menunjukkan sistem tidak menurun selama operasi panjang.

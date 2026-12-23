@@ -86,7 +86,7 @@ Rekap per tahap: apa yang dibuat, hasil uji utamanya, serta masalah yang ditemuk
 **Hasil:**
 
 - 180 dari 180 run lulus (20 pasangan titik acak × 3 kontroler × 3 beban).
-- Konveyor bergantian 60 dari 60 siklus.
+- Konveyor bergantian 60 dari 60 siklus (3 kontroler × 2 massa × 10 siklus).
 - Pada skala 1, hasil lama terulang bit demi bit setelah kode diparameterkan.
 
 | Masalah | Perbaikan |

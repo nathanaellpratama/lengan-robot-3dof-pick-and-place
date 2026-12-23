@@ -40,7 +40,7 @@ Hasil evaluasi fuzzy, parameter c, dan ambangnya **tidak** diubah setelah evalua
 
 ## 3. Arti angka keberhasilan
 
-- **100/100, 30/30, dan 60/60 pada konveyor bersifat deterministik.** Simulasi tanpa derau yang diulang memberi hasil sama persis, dan siklusnya berulang. Angka itu uji ketahanan operasi, **bukan** estimasi peluang berhasil. Selang kepercayaan di atasnya hanya formal.
+- **100/100 dan 30/30 pada produksi kontinu, serta 60/60 pada konveyor bergantian (3 kontroler × 2 massa × 10 siklus), bersifat deterministik.** Simulasi tanpa derau yang diulang memberi hasil sama persis, dan siklusnya berulang. Angka itu uji ketahanan operasi, **bukan** estimasi peluang berhasil. Selang kepercayaan di atasnya hanya formal.
 - Angka 20 pasangan acak lebih bermakna, tetapi hanya mewakili pasangan yang memenuhi aturan geometri (kemiringan gripper ≤ 3°).
 - 100% pada beban sampai 19,2 kg menunjukkan kriterianya cukup longgar, bukan bahwa ketiga kontroler setara. K1–K7 juga tidak memeriksa osilasi saat objek dibawa.
 - Uji beban hilang mendadak dan jalur MoveIt memakai satu run per titik.
@@ -72,7 +72,7 @@ Hasil evaluasi fuzzy, parameter c, dan ambangnya **tidak** diubah setelah evalua
 ## 6. Tampilan dan GUI
 
 - **Kebocoran memori GUI.** Di WSL dengan driver `d3d12`, proses jendela Gazebo bertambah sekitar 14–15 MB per detik, hampir 1 GB per menit. Dengan perender perangkat lunak memorinya rata, jadi asalnya driver grafis. Untuk demo panjang, tutup dan buka lagi Gazebo di antara sesi.
-- **Kedip satu frame** setelah sekitar 3 menit sudah diperbaiki dengan mengganti jenis lampu. Pada 18 425 frame tidak ada kedip lagi, tetapi akar masalah di driver atau mesin grafis tidak diketahui, dan sesi terlama yang diuji 345 detik.
+- **Kedip satu frame** setelah sekitar 3 menit sudah diperbaiki dengan mengganti jenis lampu. Pada 18 425 frame tidak ada kedip lagi, tetapi akar masalah di driver atau mesin grafis tidak diketahui, dan sesi terlama yang diukur 345 detik. Pengamatan manual pengguna selama sekitar 10 menit juga tidak menunjukkan kedip, tetapi itu dilihat dengan mata, **bukan pengukuran frame**; kedip satu frame bisa terlewat.
 
 ![Frame normal, frame berkedip, dan lampu yang dimatikan sengaja](gambar/gui_lampu_hilang.png)
 

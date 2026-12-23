@@ -203,7 +203,7 @@ Satuan: N·m/rad, N·m/(rad·s), dan N·m·s/rad.
 | Nama | Gain |
 |---|---|
 | PID nominal | Kp0, Ki0, Kd0 dari penempatan kutub |
-| PID tinggi | tetap 1,5 Kp0; Ki0; 2 Kd0 (sama dengan batas atas Kp dan Kd fuzzy) |
+| PID tinggi | tetap 1,5 × Kp0; 1 × Ki0; 2 × Kd0 (sama dengan batas atas fuzzy untuk ketiga gain) |
 | PID-fuzzy | gain berubah setiap langkah menurut e dan ė |
 
 PID tinggi ditambahkan agar terlihat apakah keunggulan fuzzy datang dari penjadwalannya atau hanya dari gain yang lebih besar.
@@ -215,15 +215,40 @@ Mengikuti gagasan *fuzzy gain scheduling* Zhao, Tomizuka, dan Isaka (1993), deng
 1. **Masukan** e dan ė dinormalisasi lalu dipotong ke [−1, 1]: $\tilde e = e/E_j$ dan $\tilde{\dot e} = \dot e/(30\,E_j)$, dengan $E_j = c\,E_{0,j}$.
    - $E_0$ = galat maksimum PID nominal di skenario penyetelan: (1,82; 2,73; 7,79) mrad pada skala 1 dan (0,302; 0,634; 1,93) mrad pada skala 4.
    - Hanya $c$ yang disetel, dan nilai terpilih di kedua skala adalah $c = 4$.
-2. **Fuzzifikasi**: lima himpunan segitiga (NB, NS, ZE, PS, PB).
-3. **25 aturan**, inferensi Mamdani min–maks, defuzzifikasi titik berat. Keluarannya $k_p', k_d', k_i' \in [0, 1]$.
-4. **Gain**:
+2. **Fuzzifikasi**: lima himpunan (NB, NS, ZE, PS, PB) yang sama untuk e dan ė.
+3. **25 aturan**, inferensi Mamdani: DAN = min, implikasi = min, penggabungan = maks.
+4. **Defuzzifikasi** titik berat $y_c$. Dengan himpunan S dan B di tepi, titik berat hanya bisa bernilai 1/6 sampai 5/6, jadi hasilnya dinormalisasi ulang: $k' = (y_c - 1/6) / (5/6 - 1/6)$. Dengan begitu $k_p', k_d', k_i' \in [0, 1]$.
+5. **Gain**:
 
 $$
 K_p = K_{p0}(1 + 0{,}5\,k_p'),\qquad K_d = K_{d0}(1 + k_d'),\qquad K_i = K_{i0}(0{,}5 + 0{,}5\,k_i')
 $$
 
-Aturan (baris = e, kolom = ė; S kecil, M sedang, B besar):
+### Fungsi keanggotaan
+
+Semua himpunan berbentuk segitiga dengan puncak 1; yang di tepi hanya setengah segitiga. Diambil dari `MF_IN` dan `MF_OUT` di [`fuzzy.py`](../src/lengan_eksperimen/lengan_eksperimen/fuzzy.py), kode yang membuat tabel untuk kontroler C++.
+
+| Masukan (e dan ė ternormalisasi) | Mulai | Puncak | Akhir |
+|---|---|---|---|
+| NB (negatif besar) | −1 | −1 | −0,5 |
+| NS (negatif kecil) | −1 | −0,5 | 0 |
+| ZE (nol) | −0,5 | 0 | 0,5 |
+| PS (positif kecil) | 0 | 0,5 | 1 |
+| PB (positif besar) | 0,5 | 1 | 1 |
+
+| Keluaran (sebelum normalisasi ulang) | Mulai | Puncak | Akhir |
+|---|---|---|---|
+| S (kecil) | 0 | 0 | 0,5 |
+| M (sedang) | 0 | 0,5 | 1 |
+| B (besar) | 0,5 | 1 | 1 |
+
+![Fungsi keanggotaan masukan dan keluaran](gambar/fuzzy_fungsi_keanggotaan.png)
+
+Masukan di luar [−1, 1] dipotong ke tepi, jadi galat yang sangat besar diperlakukan sebagai NB atau PB penuh.
+
+### Aturan
+
+Baris = e, kolom = ė:
 
 | $k_p'$ | NB | NS | ZE | PS | PB |
 |---|---|---|---|---|---|
@@ -249,7 +274,16 @@ Aturan (baris = e, kolom = ė; S kecil, M sedang, B besar):
 | PS | S | M | B | B | B |
 | PB | S | S | M | B | B |
 
-- Saat galat nol, gain tepat sama dengan PID nominal.
+- **Gain sama dengan PID nominal hanya bila e dan ė sama-sama nol.** Di titik itu $k_p' = 0$, $k_d' = 0$, $k_i' = 1$, sehingga ketiga pengalinya tepat 1. Bila e nol tetapi ė tidak, gain sudah berubah. Pengali dari tabel yang dipakai kontroler:
+
+  | e ternormalisasi | ė ternormalisasi | Kp | Ki | Kd |
+  |---|---|---|---|---|
+  | 0 | 0 | 1 | 1 | 1 |
+  | 0 | ±0,5 | 1 | 0,75 | 1,5 |
+  | 0 | ±1 | 1 | 0,5 | 2 |
+  | ±0,5 | 0 | 1,25 | 1 | 1,5 |
+  | ±1 | 0 | 1,5 | 0,75 | 1 |
+
 - Batas gain dipilih supaya semua sudutnya stabil menurut analisis linear. Rentang asli Zhao untuk Ki memberi nilai sampai 5,3 kali nominal dan hampir tidak teredam pada inersia besar, jadi tidak dipakai.
 - Evaluasi `scikit-fuzzy` langsung butuh sekitar 0,42 ms per sendi, terlalu lambat untuk loop 1 ms. Karena itu permukaan gain dihitung sekali menjadi tabel 201 × 201, lalu diinterpolasi bilinear di C++. Selisih terbesar terhadap `scikit-fuzzy` 0,0079 (dari rentang 0–1) pada 20 000 titik acak.
 

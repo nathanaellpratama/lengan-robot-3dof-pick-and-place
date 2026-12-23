@@ -41,7 +41,7 @@ Tidak ada kontroler yang unggul di semua ukuran:
 |---|---|---|---|
 | galat puncak saat mengangkat 12,8 kg | 7,39 mm | **4,86 mm** | 6,01 mm |
 | misi berhasil dengan 25,6 kg | 15/20 | 20/20 | 20/20 |
-| getaran di bawah ambang saat sensor berderau | **5/5** | 0/5 | 0/5 |
+| getaran di bawah ambang saat sensor berderau (misi dengan objek 6,4 kg, 5 benih) | **5/5** | 0/5 | 0/5 |
 | pulih ke 0,4 mm setelah beban 12,8 kg hilang | **0,215 s** | 0,409 s | 0,455 s |
 
 ![Galat terhadap beban](media/galat_vs_beban.png)
