@@ -117,17 +117,17 @@ q_3 = \mp\arccos(\cos q_3)
 $$
 
 $$
-q_2 = \mathrm{atan2}(s, \rho) - \mathrm{atan2}\left(L_3\sin q_3,\; L_2 + L_3\cos q_3\right)
+q_2 = \mathrm{atan2}(s, \rho) - \mathrm{atan2}\left(L_3\sin q_3,\thickspace L_2 + L_3\cos q_3\right)
 $$
 
-- Tanda $q_3$ memilih **siku atas** ($q_3 < 0$) atau siku bawah. Sampai empat solusi dihitung (bahu depan/belakang × siku atas/bawah).
+- Tanda $q_3$ memilih **siku atas** ($q_3 \lt 0$) atau siku bawah. Sampai empat solusi dihitung (bahu depan/belakang × siku atas/bawah).
 - Misi memakai siku atas, karena di bawah tinggi bahu solusi siku bawah hampir selalu melanggar batas q2 atau menembus lantai.
 - `ik_aman()` menambahkan pemeriksaan fisik: link tidak menembus lantai dan tidak menabrak kolom pangkal.
 
 **Singularitas.** Determinan Jacobian posisi:
 
 $$
-\det J = -L_2 L_3\, r \sin q_3
+\det J = -L_2 L_3\thinspace r \sin q_3
 $$
 
 Lengan singular bila terentang atau terlipat lurus ($\sin q_3 = 0$) atau bila ujungnya tepat di sumbu tegak ($r = 0$).
@@ -137,14 +137,14 @@ FK dan IK diuji silang dengan TF dari `robot_state_publisher`; selisih terbesar 
 ## 4. Dinamika
 
 $$
-M(\mathbf q)\,\ddot{\mathbf q} + \mathbf c(\mathbf q,\dot{\mathbf q}) + B\,\dot{\mathbf q} + G(\mathbf q) = \boldsymbol\tau
+M(\mathbf q)\thinspace \ddot{\mathbf q} + \mathbf c(\mathbf q,\dot{\mathbf q}) + B\thinspace \dot{\mathbf q} + G(\mathbf q) = \boldsymbol\tau
 $$
 
 Torsi gravitasi lengan (dengan $G_1 = 0$ karena sendi 1 berputar pada sumbu tegak):
 
 $$
 G_2 = g\left[m_2\tfrac{L_2}{2}\cos q_2 + m_3\left(L_2\cos q_2 + \tfrac{L_3}{2}\cos(q_2+q_3)\right)\right],\qquad
-G_3 = g\, m_3\tfrac{L_3}{2}\cos(q_2+q_3)
+G_3 = g\thinspace m_3\tfrac{L_3}{2}\cos(q_2+q_3)
 $$
 
 Model ini dipakai untuk G(q) di kontroler, penyetelan gain, dan pemeriksaan torsi sebelum lintasan dikirim. Model dibandingkan dengan Gazebo lewat uji torsi terbuka: galatnya di bawah 1 mrad untuk semua kasus.
@@ -159,7 +159,7 @@ $$
 q(t) = q_a + h\left(10\sigma^3 - 15\sigma^4 + 6\sigma^5\right)
 $$
 
-- Kecepatan puncaknya $1{,}875\,h/T$, sehingga durasi segmen dipilih $T = 1{,}875\,\max_j|\Delta q_j| / v_\text{maks}$, dibulatkan ke atas ke 1 ms. Batas referensi $v_\text{maks}$ = 1 rad/s (skala 1) dan 0,5 rad/s (skala 4).
+- Kecepatan puncaknya $1{,}875\thinspace h/T$, sehingga durasi segmen dipilih $T = 1{,}875\thinspace \max_j|\Delta q_j| / v_\text{maks}$, dibulatkan ke atas ke 1 ms. Batas referensi $v_\text{maks}$ = 1 rad/s (skala 1) dan 0,5 rad/s (skala 4).
 - Bentuk umum kuintik (kecepatan dan percepatan ujung tidak nol) dipakai di via point yang dilewati tanpa berhenti.
 - Urutan via point: HOME → di atas objek → ambil (diam 0,5 s) → di atas objek → di atas tujuan → letak (diam 0,5 s) → di atas tujuan → HOME.
 - Profil kubik juga tersedia sebagai pembanding. Kubik memberi RMSE sedikit lebih kecil, tetapi percepatannya melompat di via point sehingga torsinya ikut melompat. Karena itu kuintik yang dipakai.
@@ -172,12 +172,12 @@ $$
 Kontroler adalah plugin C++ `ros2_control` yang berjalan di setiap langkah fisika (1 kHz). Node Python sempat diukur sebagai alternatif: latensinya 2–3 ms, dan 0,2–1% langkah terlewat, sehingga hasilnya tidak bisa diulang persis.
 
 $$
-\tau_j = \mathrm{sat}\left(G_j(\mathbf q) + K_{p,j}\,e_j + I_j + K_{d,j}\,\dot e_j\right),\qquad
+\tau_j = \mathrm{sat}\left(G_j(\mathbf q) + K_{p,j}\thinspace e_j + I_j + K_{d,j}\thinspace \dot e_j\right),\qquad
 e_j = q_{r,j} - q_j,\quad \dot e_j = \dot q_{r,j} - \dot q_j
 $$
 
 $$
-I_{j,k} = I_{j,k-1} + K_{i,j}\,e_{j,k}\,\Delta t
+I_{j,k} = I_{j,k-1} + K_{i,j}\thinspace e_{j,k}\thinspace \Delta t
 $$
 
 - **Integral disimpan dalam satuan torsi**, jadi perubahan Ki oleh fuzzy tidak membuat torsi melompat.
@@ -212,7 +212,7 @@ PID tinggi ditambahkan agar terlihat apakah keunggulan fuzzy datang dari penjadw
 
 Mengikuti gagasan *fuzzy gain scheduling* Zhao, Tomizuka, dan Isaka (1993), dengan batas gain yang disesuaikan.
 
-1. **Masukan** e dan ė dinormalisasi lalu dipotong ke [−1, 1]: $\tilde e = e/E_j$ dan $\tilde{\dot e} = \dot e/(30\,E_j)$, dengan $E_j = c\,E_{0,j}$.
+1. **Masukan** e dan ė dinormalisasi lalu dipotong ke [−1, 1]: $\tilde e = e/E_j$ dan $\tilde{\dot e} = \dot e/(30\thinspace E_j)$, dengan $E_j = c\thinspace E_{0,j}$.
    - $E_0$ = galat maksimum PID nominal di skenario penyetelan: (1,82; 2,73; 7,79) mrad pada skala 1 dan (0,302; 0,634; 1,93) mrad pada skala 4.
    - Hanya $c$ yang disetel, dan nilai terpilih di kedua skala adalah $c = 4$.
 2. **Fuzzifikasi**: lima himpunan (NB, NS, ZE, PS, PB) yang sama untuk e dan ė.
@@ -221,7 +221,7 @@ Mengikuti gagasan *fuzzy gain scheduling* Zhao, Tomizuka, dan Isaka (1993), deng
 5. **Gain**:
 
 $$
-K_p = K_{p0}(1 + 0{,}5\,k_p'),\qquad K_d = K_{d0}(1 + k_d'),\qquad K_i = K_{i0}(0{,}5 + 0{,}5\,k_i')
+K_p = K_{p0}(1 + 0{,}5\thinspace k_p'),\qquad K_d = K_{d0}(1 + k_d'),\qquad K_i = K_{i0}(0{,}5 + 0{,}5\thinspace k_i')
 $$
 
 ### Fungsi keanggotaan
