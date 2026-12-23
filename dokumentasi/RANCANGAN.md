@@ -159,7 +159,7 @@ $$
 q(t) = q_a + h\left(10\sigma^3 - 15\sigma^4 + 6\sigma^5\right)
 $$
 
-- Kecepatan puncaknya $1{,}875\thinspace h/T$, sehingga durasi segmen dipilih $T = 1{,}875\thinspace \max_j|\Delta q_j| / v_\text{maks}$, dibulatkan ke atas ke 1 ms. Batas referensi $v_\text{maks}$ = 1 rad/s (skala 1) dan 0,5 rad/s (skala 4).
+- Kecepatan puncaknya $1\text{,}875\thinspace h/T$, sehingga durasi segmen dipilih $T = 1\text{,}875\thinspace \max_j|\Delta q_j| / v_\text{maks}$, dibulatkan ke atas ke 1 ms. Batas referensi $v_\text{maks}$ = 1 rad/s (skala 1) dan 0,5 rad/s (skala 4).
 - Bentuk umum kuintik (kecepatan dan percepatan ujung tidak nol) dipakai di via point yang dilewati tanpa berhenti.
 - Urutan via point: HOME → di atas objek → ambil (diam 0,5 s) → di atas objek → di atas tujuan → letak (diam 0,5 s) → di atas tujuan → HOME.
 - Profil kubik juga tersedia sebagai pembanding. Kubik memberi RMSE sedikit lebih kecil, tetapi percepatannya melompat di via point sehingga torsinya ikut melompat. Karena itu kuintik yang dipakai.
@@ -221,7 +221,7 @@ Mengikuti gagasan *fuzzy gain scheduling* Zhao, Tomizuka, dan Isaka (1993), deng
 5. **Gain**:
 
 $$
-K_p = K_{p0}(1 + 0{,}5\thinspace k_p'),\qquad K_d = K_{d0}(1 + k_d'),\qquad K_i = K_{i0}(0{,}5 + 0{,}5\thinspace k_i')
+K_p = K_{p0}(1 + 0\text{,}5\thinspace k_p'),\qquad K_d = K_{d0}(1 + k_d'),\qquad K_i = K_{i0}(0\text{,}5 + 0\text{,}5\thinspace k_i')
 $$
 
 ### Fungsi keanggotaan
