@@ -56,7 +56,7 @@ Bila perintah kedua gagal, ikuti [panduan resmi ROS 2 Jazzy](https://docs.ros.or
 Nama dan letak folder bebas; panduan ini memakai `~/lengan_ws`.
 
 ```bash
-git clone <URL-repo> ~/lengan_ws
+git clone https://github.com/nathanaellpratama/lengan-robot-3dof-pick-and-place.git ~/lengan_ws
 ```
 
 Simpan di dalam Ubuntu (`~`), bukan di `/mnt/c`, karena build di sana jauh lebih lambat.

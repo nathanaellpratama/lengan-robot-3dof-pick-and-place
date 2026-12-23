@@ -14,7 +14,7 @@ Simulasi lengan robot tiga sendi yang memindahkan kubus antar-konveyor di Gazebo
 Butuh Ubuntu 24.04 (WSL2 atau biasa) dengan ROS 2 Jazzy. Langkah dari komputer kosong ada di **[INSTALL.md](INSTALL.md)**.
 
 ```bash
-git clone <URL-repo> ~/lengan_ws && cd ~/lengan_ws
+git clone https://github.com/nathanaellpratama/lengan-robot-3dof-pick-and-place.git ~/lengan_ws && cd ~/lengan_ws
 ```
 
 ```bash
