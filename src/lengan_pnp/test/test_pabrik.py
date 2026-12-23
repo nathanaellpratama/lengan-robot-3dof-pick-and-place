@@ -184,6 +184,9 @@ def test_penanda_lampu_mati_dan_gui_ringkas():
     w = TL.sdf_world(dasar, r, pose)
     lampu = re.findall(r'<light .*?</light>', w, flags=re.S)
     assert lampu and all('<visualize>false</visualize>' in x for x in lampu)
+    # visual6: hanya lampu terarah (lampu titik/sorot berkedip di driver d3d12), tanpa kotak seleksi putih
+    assert all(x.startswith('<light type="directional"') for x in lampu)
+    assert 'SelectEntities' not in plugin(r) and 'SelectEntities' in plugin(gui)
 
 
 def test_kamera_awal_membingkai_sel():

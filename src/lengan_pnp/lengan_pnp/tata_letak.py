@@ -158,7 +158,10 @@ def pose_kamera(dari=KAMERA_DARI, ke=KAMERA_KE) -> str:
 # Plugin GUI bawaan yang tidak dipakai menonton sel: toolbar bentuk/lampu, geser-putar, salin-tempel, Component
 # Inspector, dan Entity Tree (mendesak panel kontrol ke luar layar). Bisa dibuka lagi dari menu titik tiga
 # Gazebo, atau semuanya sekaligus dengan argumen launch gui_lengkap:=true.
-GUI_DIBUANG = ('Shapes', 'Lights', 'TransformControl', 'CopyPaste', 'ComponentInspector', 'EntityTree')
+# visual6 M2: SelectEntities juga dibuang. Klik di lantai/dinding memilih model `lantai` (yang memuat seluruh gedung),
+# lalu plugin itu menggambar kotak garis putih sebesar gedung yang tidak hilang sampai klik di tempat kosong.
+GUI_DIBUANG = ('Shapes', 'Lights', 'TransformControl', 'CopyPaste', 'ComponentInspector', 'EntityTree',
+               'SelectEntities')
 GUI_JENDELA = (1500, 860)
 GUI_FOV = 60.0                         # derajat, sama dengan kamera foto (1.05 rad); bawaan Gazebo 90
 
@@ -205,11 +208,11 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
             f'    <scene><ambient>{TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} 1</ambient>'
             '<background>0.75 0.8 0.85 1</background>'
             '<shadows>true</shadows><grid>false</grid></scene>\n'
-            f'    <light type="point" name="lampu_pengisi"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
-            f'<pose>{_p(-0.6)} {_p(0.8)} {_p(1.5)} 0 0 0</pose>'
+            f'    <light type="directional" name="lampu_pengisi"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
+            f'<pose>{_p(0.6)} {_p(-0.8)} {_p(1.5)} 0 0 0</pose>'
             f'<diffuse>{TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} 1</diffuse>'
-            f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
-            '<linear>0.02</linear><quadratic>0.0</quadratic></attenuation></light>\n' + sensor_kamera)
+            f'<specular>0.05 0.05 0.05 1</specular><direction>{" ".join(f"{v:g}" for v in TP.PENGISI_ARAH)}'
+            '</direction></light>\n' + sensor_kamera)
     assert '<world name="lengan">' in dasar
     # poles visual4 E1: garis bahaya dan pagar mengikuti kotak kerja skenario (sel konveyor bila potongan world
     # memuat model konveyor; selain itu skenario meja tahap 7)
