@@ -43,8 +43,18 @@ from lengan_pnp import pasangan as PS
 from lengan_pnp import tahap7 as T7
 
 AKAR = SK.akar_hasil() / 'tahap8'
-DOCS = Path.home() / 'ros2_ws' / 'docs' / 'tahap8_hasil'
-F_REKAMAN = DOCS / 'rekaman_moveit_s4.json'
+DOCS = SK.akar_ws() / 'docs' / 'tahap8_hasil'
+
+
+def _data(nama: str) -> Path:
+    lokal = Path(__file__).resolve().parents[1] / 'data' / nama
+    if lokal.exists():
+        return lokal
+    from ament_index_python.packages import get_package_share_directory
+    return Path(get_package_share_directory('lengan_pnp')) / 'data' / nama
+
+
+F_REKAMAN = _data('rekaman_moveit_s4.json')  # rekaman beku jalur B (E2)
 TAG = 'rancangan-beku-tahap8'
 KONTROLER = T7.KONTROLER
 MASSA = (0.0, SK.massa(0.1), SK.massa(0.2), SK.massa(0.3), SK.massa(0.4))
@@ -388,7 +398,7 @@ def jalankan_semua(tugas: list[Tugas], serentak: int) -> int:
 
 
 def tag_ada() -> bool:
-    r = subprocess.run(['git', '-C', str(Path.home() / 'ros2_ws'), 'tag', '-l', TAG], capture_output=True, text=True)
+    r = subprocess.run(['git', '-C', str(SK.akar_ws()), 'tag', '-l', TAG], capture_output=True, text=True)
     return r.stdout.strip() == TAG
 
 
@@ -407,7 +417,7 @@ def main(argv=None):
     if SK.S != 4:
         raise SystemExit('tahap 8 memakai LENGAN_SKALA=4')
     if not tag_ada():
-        raise SystemExit(f'tag {TAG} belum ada: rancangan belum dibekukan')
+        print(f'PERINGATAN: tag {TAG} tidak ada di klon ini; rancangan tetap yang ada di kode', flush=True)
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit('dihentikan oleh timeout'))   # agar Gazebo ikut ditutup
     semua = daftar()

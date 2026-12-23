@@ -5,7 +5,8 @@ set -e
 source /opt/ros/jazzy/setup.bash
 # Domain ROS terpisah agar tidak tercampur node lain (mis. joint_state_publisher_gui yang sedang jalan)
 export ROS_DOMAIN_ID="${UJI_DOMAIN:-77}"
-source "$HOME/ros2_ws/install/setup.bash"
+WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+source "$WS/install/setup.bash"
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 URDF="$(mktemp --suffix=.urdf)"
 PARAM="$(mktemp --suffix=.yaml)"

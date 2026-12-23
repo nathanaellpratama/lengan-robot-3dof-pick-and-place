@@ -154,8 +154,7 @@ def survei_selisih(tabel: np.ndarray, n: int = 20000, benih: int = 2026) -> dict
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--n', type=int, default=201)
-    ap.add_argument('--keluaran', default=str(Path.home() / 'ros2_ws' / 'src' / 'lengan_kontroler'
-                                              / 'config' / 'fuzzy_tabel.txt'))
+    ap.add_argument('--keluaran', default=str(path_tabel_sumber()))
     ap.add_argument('--survei', type=int, default=0, metavar='N',
                     help='tidak membuat tabel; bandingkan tabel yang ada dengan skfuzzy di N titik acak')
     a = ap.parse_args()

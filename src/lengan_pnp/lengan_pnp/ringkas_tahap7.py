@@ -152,7 +152,7 @@ def main(argv=None):
     f.write_text(teks)
     aw = SK.awalan_docs()
     if aw is not None:
-        (Path.home() / 'ros2_ws' / 'docs' / f'{aw}tahap7_evaluasi_tabel.md').write_text(teks)
+        (SK.akar_docs() / f'{aw}tahap7_evaluasi_tabel.md').write_text(teks)
     print(teks)
     return 0
 

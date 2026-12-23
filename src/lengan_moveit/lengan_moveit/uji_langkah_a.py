@@ -7,7 +7,7 @@
 Gerakan: HOME (0, 0.5, -1.0) -> di atas objek pnp_kuintik (0.22, 0.12, 0.12), joint goal dari
 ik_aman siku atas (IK MoveIt/KDL diuji di langkah B). Setiap run memakai Gazebo + move_group baru.
 Kriteria lolos (R5, dibekukan sebelum uji): docs/penjelasan.md, Tahap 6.
-Hasil: ~/ros2_ws/hasil/tahap6/langkah_a/
+Hasil: hasil/tahap6/langkah_a/
 """
 from __future__ import annotations
 

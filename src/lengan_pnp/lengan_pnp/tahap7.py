@@ -11,10 +11,12 @@ Satu run = Gazebo baru; run yang sudah ada (run1.csv + kriteria.json) dilewati.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -57,7 +59,9 @@ def simpan_pasangan():
              'dicoba': info['dicoba'], 'gugur': info['gugur'],
              'pasangan': [p.ke_dict() for p in ps], 'k1': k1}
         f_pasangan(nama).parent.mkdir(parents=True, exist_ok=True)
-        f_pasangan(nama).write_text(json.dumps(J.ke_json(d), indent=1))
+        sementara = f_pasangan(nama).with_suffix(f'.{os.getpid()}.tmp')   # ganti sekaligus: aman bila dua proses bersamaan
+        sementara.write_text(json.dumps(J.ke_json(d), indent=1))
+        sementara.replace(f_pasangan(nama))
         out[nama] = d
         print(f'{nama}: {n} pasangan, dicoba {info["dicoba"]}, gugur {len(info["gugur"])} '
               f'({", ".join(sorted({g["alasan"] for g in info["gugur"]}))})', flush=True)
@@ -68,6 +72,9 @@ def simpan_pasangan():
 
 
 def muat_pasangan(nama) -> list[PS.Pasangan]:
+    if not f_pasangan(nama).exists():      # hasil/ tidak dilacak git: klon baru membuatnya lagi dari benih
+        with contextlib.redirect_stdout(sys.stderr):
+            simpan_pasangan()
     d = json.loads(f_pasangan(nama).read_text())
     return [PS.Pasangan(p['nama'], tuple(p['objek']), tuple(p['tujuan'])) for p in d['pasangan']]
 
@@ -113,7 +120,7 @@ def ringkas(h: dict) -> str:
 
 
 def tag_ada() -> bool:
-    r = subprocess.run(['git', '-C', str(Path.home() / 'ros2_ws'), 'tag', '-l', TAG_BEKU],
+    r = subprocess.run(['git', '-C', str(SK.akar_ws()), 'tag', '-l', TAG_BEKU],
                        capture_output=True, text=True)
     return r.stdout.strip() == TAG_BEKU
 
@@ -139,7 +146,7 @@ def main(argv=None):
         tugas += [('utama', UTAMA, k, m) for k in a.kontroler for m in a.massa]
     if a.evaluasi:
         if not tag_ada():
-            raise SystemExit(f'tag {TAG_BEKU} belum ada: kriteria belum dibekukan')
+            print(f'PERINGATAN: tag {TAG_BEKU} tidak ada di klon ini; kriteria tetap yang ada di kode', flush=True)
         tugas += [('evaluasi', p, k, m) for p in muat_pasangan('evaluasi') for k in a.kontroler for m in a.massa]
     for i, (kel, p, k, m) in enumerate(tugas, 1):
         print(f'[{i}/{len(tugas)}] {kel} {p.nama} {k} {m:g} kg', flush=True)

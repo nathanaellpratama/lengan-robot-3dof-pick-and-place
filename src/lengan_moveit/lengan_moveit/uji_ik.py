@@ -5,7 +5,7 @@
     ros2 run lengan_moveit uji_ik --hanya-hitung   # ringkasan ulang dari hasil.json
 
 Definisi beku (target, benih, tebakan, kriteria): docs/penjelasan.md, Tahap 6 langkah B.
-Hasil: ~/ros2_ws/hasil/tahap6/langkah_b/
+Hasil: hasil/tahap6/langkah_b/
 """
 from __future__ import annotations
 

@@ -383,7 +383,7 @@ def main(argv=None):
         if a.kontroler:
             return 0                  # sebagian kontroler: tabel dibuat setelah semua selesai
     hasil = kumpulkan()
-    docs = Path.home() / 'ros2_ws' / 'docs'
+    docs = SK.akar_docs()
     awalan = SK.awalan_docs()         # None = jangan menimpa docs (LENGAN_HASIL diset)
     for nama, isi in (('tabel_lengkap.md', markdown(hasil)),
                       ('tabel_ringkas.md', '# Evaluasi tahap 5: metrik utama\n\n' + KETERANGAN + '\n\n'

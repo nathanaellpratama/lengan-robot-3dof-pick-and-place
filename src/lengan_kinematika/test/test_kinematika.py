@@ -1,5 +1,5 @@
 """Unit test kinematika (tanpa ROS graph). Jalankan:
-    cd ~/ros2_ws/src/lengan_kinematika && python3 -m pytest -v test/
+    cd src/lengan_kinematika && python3 -m pytest -v test/
 """
 import math
 import os

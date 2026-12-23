@@ -237,7 +237,8 @@ def jalankan_tampilan(mode: str, folder: Path, n: int = 2):
     from lengan_pnp import gripper as GR
     from lengan_pnp import konveyor as KV
     from lengan_pnp import misi as MI
-    os.environ.setdefault('GALLIUM_DRIVER', 'd3d12')
+    if os.path.exists('/dev/dxg'):                       # hanya WSL; Linux biasa memakai driver bawaannya
+        os.environ.setdefault('GALLIUM_DRIVER', 'd3d12')
     m = SK.massa(0.2)
     rk = KV.buat_rencana(n, m + GR.massa_total())
     d = KV.dunia(rk, m)

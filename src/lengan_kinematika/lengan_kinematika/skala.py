@@ -72,11 +72,30 @@ EFFORT_MAKS = float(batas()['effort'])
 KECEPATAN_MAKS = float(batas()['kecepatan'])
 
 
+def akar_ws() -> Path:
+    """Akar workspace: folder yang memuat src/lengan_kinematika, dicari dari letak modul ini
+    (src/, build/, atau install/), jadi nama dan letak workspace bebas. LENGAN_WS menimpanya."""
+    if os.environ.get('LENGAN_WS'):
+        return Path(os.environ['LENGAN_WS']).expanduser()
+    sini = Path(__file__)
+    for induk in (*sini.absolute().parents, *sini.resolve().parents):
+        if (induk / 'src' / 'lengan_kinematika' / 'package.xml').exists():
+            return induk
+    return Path.cwd()
+
+
+def akar_docs() -> Path:
+    """Folder keluaran tabel dan grafik (docs/ di akar workspace, tidak dilacak git)."""
+    d = akar_ws() / 'docs'
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def akar_hasil() -> Path:
     """Folder hasil: hasil/ (skala 1) atau hasil/skala<s>/; LENGAN_HASIL menimpa keduanya."""
     if os.environ.get('LENGAN_HASIL'):
         return Path(os.environ['LENGAN_HASIL'])
-    dasar = Path.home() / 'ros2_ws' / 'hasil'
+    dasar = akar_ws() / 'hasil'
     return dasar if S == 1.0 else dasar / f'skala{LABEL}'
 
 

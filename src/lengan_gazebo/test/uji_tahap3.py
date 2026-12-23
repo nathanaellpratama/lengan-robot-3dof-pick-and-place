@@ -33,13 +33,14 @@ from std_msgs.msg import Float64MultiArray
 
 from lengan_kinematika import dinamika as D
 from lengan_kinematika import kinematika as K
+from lengan_kinematika import skala as SK
 from lengan_kinematika import validasi as V
 
 Q0 = np.array([0.0, -0.15, -0.10])       # pose tahan (stabil, 18.5 mm di atas lantai)
 DELTA = np.array([0.05, 0.2, 0.01])      # N·m, dorongan uji arah torsi per sendi
 JENDELA = 0.12                           # s, jendela banding model maksimum
 T_RAMP = 5.0                             # s
-OUT = os.path.expanduser(os.environ.get('UJI_OUT', '~/ros2_ws/hasil/tahap3'))
+OUT = os.path.expanduser(os.environ.get('UJI_OUT', str(SK.akar_ws() / 'hasil' / 'tahap3')))
 
 
 class Uji(Node):

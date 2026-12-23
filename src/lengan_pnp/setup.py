@@ -15,6 +15,7 @@ setup(
         ('share/' + paket + '/urdf', glob('urdf/*.xacro')),
         ('share/' + paket + '/launch', glob('launch/*.launch.py')),
         ('share/' + paket + '/rviz', glob('rviz/*.rviz')),
+        ('share/' + paket + '/data', glob('data/*.json')),
         ('share/' + paket + '/media', glob('media/*.png')),
         ('share/' + paket + '/media/pabrik', glob('media/pabrik/*.obj')),
     ],

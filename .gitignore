@@ -1,8 +1,7 @@
 build/
 install/
 log/
-docs/*.pdf
+docs/
 __pycache__/
 .pytest_cache/
 hasil/
-docs/referensi/

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Uji tahap 3: Gazebo server (tanpa GUI) + ros2_control effort, dibanding model dinamika.
-# Jalankan: bash src/lengan_gazebo/test/uji_tahap3.sh   (hasil di ~/ros2_ws/hasil/tahap3)
+# Jalankan: bash src/lengan_gazebo/test/uji_tahap3.sh   (hasil di hasil/tahap3)
 set -e
 source /opt/ros/jazzy/setup.bash
-source "$HOME/ros2_ws/install/setup.bash"
+WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+source "$WS/install/setup.bash"
 # Isolasi: domain ROS 2 terpisah DAN partisi transport Gazebo terpisah. Tanpa
 # GZ_PARTITION, robot uji bisa muncul di Gazebo lain yang sedang berjalan.
 export ROS_DOMAIN_ID="${UJI_DOMAIN:-77}"

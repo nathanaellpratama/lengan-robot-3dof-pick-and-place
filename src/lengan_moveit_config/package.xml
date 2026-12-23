@@ -18,6 +18,12 @@
   <exec_depend>moveit_configs_utils</exec_depend>
   <exec_depend>moveit_ros_visualization</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>lengan_kinematika</exec_depend>
+  <exec_depend>moveit_ros_planning</exec_depend>
+  <exec_depend>pilz_industrial_motion_planner</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

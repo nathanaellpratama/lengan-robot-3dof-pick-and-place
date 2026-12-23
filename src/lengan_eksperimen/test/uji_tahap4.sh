@@ -5,7 +5,8 @@
 #   ULANG=5 bash src/lengan_eksperimen/test/uji_tahap4.sh
 set -e
 source /opt/ros/jazzy/setup.bash
-cd ~/ros2_ws
+WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+cd "$WS"
 colcon build --symlink-install --packages-select lengan_description lengan_kinematika lengan_gazebo \
   lengan_kontroler lengan_eksperimen > /dev/null
 source install/setup.bash

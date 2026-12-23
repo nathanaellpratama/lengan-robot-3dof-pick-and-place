@@ -157,7 +157,7 @@ def gambar_waktu(hasil, keluar: Path, beban=f'{S.BEBAN_EVALUASI[-1]:g} kg'):
 
 def gambar_semua(hasil, akar: Path):
     from .evaluasi import BENIH_DERAU
-    docs = Path.home() / 'ros2_ws' / 'docs' / 'gambar'
+    docs = SK.akar_docs() / 'gambar'
     docs.mkdir(parents=True, exist_ok=True)
     for nama, fn in (('tahap5_evaluasi_utama.png', lambda p: gambar_utama(hasil, p)),
                      ('tahap5_evaluasi_derau.png', lambda p: gambar_derau(hasil, p, BENIH_DERAU)),

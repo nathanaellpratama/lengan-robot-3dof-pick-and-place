@@ -3,10 +3,10 @@
     ros2 run lengan_eksperimen jalankan --ulang 3                       # semua skenario
     ros2 run lengan_eksperimen jalankan --skenario step pnp_kuintik --ulang 5
     ros2 run lengan_eksperimen jalankan --gain gain_coba.yaml --label coba   # tuning
-    ros2 run lengan_eksperimen jalankan --beban 0.2 --keluaran ~/ros2_ws/hasil/tahap5 --label pid_m0.2
+    ros2 run lengan_eksperimen jalankan --beban 0.2 --keluaran hasil/tahap5 --label pid_m0.2
 
 Setiap run memakai Gazebo BARU (tanpa GUI), sehingga semua run mulai dari keadaan yang sama.
-Hasil: ~/ros2_ws/hasil/tahap4/<label>/<skenario>/run<i>.csv, metrik.json, ringkasan.md.
+Hasil: hasil/tahap4/<label>/<skenario>/run<i>.csv, metrik.json, ringkasan.md.
 """
 from __future__ import annotations
 
