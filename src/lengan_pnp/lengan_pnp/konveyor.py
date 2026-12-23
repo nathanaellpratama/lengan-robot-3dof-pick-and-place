@@ -46,8 +46,7 @@ CELAH_RINTANGAN = _p(2e-3)              # celah minimum lengan/gripper/objek dib
 PANJANG_DALAM_PORTAL = _p(0.095)        # --terus (E4): perpanjangan sabuk ke dalam rumah portal (s = 4: 0.38 m)
 STASIUN = {'masuk_atas': 145.0, 'masuk_bawah': 215.0, 'keluar_atas': 35.0, 'keluar_bawah': 325.0}
 WARNA_SABUK = (0.18, 0.18, 0.20)
-KAMERA = 'depan_miring'                  # kamera GUI/foto konveyor (tata_letak.POSE_KAMERA; sebelum
-                                         # cabang visual: '0.05,-0.80,0.62,0.0,0.02,0.0')
+KAMERA = TL.KAMERA_GUI                   # kamera GUI/foto konveyor (tata_letak.POSE_KAMERA)
 WARNA_RANGKA = (0.55, 0.57, 0.60)
 
 

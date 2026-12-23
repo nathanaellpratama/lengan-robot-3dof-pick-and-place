@@ -185,6 +185,44 @@ def material(rgb, tekstur: str | None = None, emisi=None, kasar: float = 0.7, lo
     return f'<material><ambient>{s}</ambient><diffuse>{s}</diffuse>{e}{d}{pbr}</material>'
 
 
+BAYANGAN_MIN = 0.030                    # x s: benda dengan ukuran terbesar di bawah ini (12 cm di s = 4) tanpa bayangan
+STRIP_TEBAL, STRIP_LEBAR = 0.004, 0.020   # x s: strip/celah tipis yang menempel pada benda lain
+
+
+def _bayangan_tak_perlu(v: str) -> bool:
+    """True bila bayangan visual ini tidak terlihat: benda kecil, strip tipis, baut/mur, atau tempelan datar."""
+    import re
+    def angka(tag):                                                                    # noqa: E306
+        m = re.search(f'<{tag}>([^<]+)</{tag}>', v)
+        return [float(x) / SK.S for x in m[1].split()] if m else []
+    if '<box>' in v:
+        u = angka('size')
+    elif '<cylinder>' in v:
+        d = 2 * angka('radius')[0]
+        u = [d, d] + angka('length')
+    elif '<sphere>' in v:
+        u = [2 * angka('radius')[0]] * 3
+    elif '<plane>' in v:
+        return 'jaring_' not in v                   # stiker, garis, tulisan; jaring pagar tetap berbayang
+    else:
+        return 'k_baut.stl' in v or 'k_mur.stl' in v
+    u.sort()
+    return u[2] < BAYANGAN_MIN or (u[0] < STRIP_TEBAL and u[1] < STRIP_LEBAR)
+
+
+def ringankan_bayangan(teks: str) -> str:
+    """Matikan bayangan detail kecil di seluruh SDF world (keputusan L11). Tiap benda berbayang digambar lagi untuk
+    peta bayangan, dan driver grafis WSL membocorkan memori GUI per benda per frame. Bentuk/warna tidak berubah."""
+    import re
+    def ganti(m):                                                                      # noqa: E306
+        v = m[0]
+        if '<cast_shadows>' in v or not _bayangan_tak_perlu(v):
+            return v
+        i = v.index('>') + 1
+        return v[:i] + '<cast_shadows>false</cast_shadows>' + v[i:]
+    return re.sub(r'<visual name=.*?</visual>', ganti, teks, flags=re.S)
+
+
 def kotak(nama, x, y, z, sx, sy, sz, rgb, yaw=0.0, **m) -> str:
     """Kotak visual; ukuran dan posisi sudah dalam meter (sudah dikali s)."""
     return (f'<visual name="{nama}"><pose>{x!r} {y!r} {z!r} 0 0 {yaw!r}</pose>'
@@ -617,10 +655,10 @@ def z_lantai() -> float:
 
 
 def visual_lantai() -> str:
-    """Pengganti visual lantai world tahap 3: bidang bertekstur beton + grid, LANTAI_SISI x s,
+    """Pengganti visual lantai world tahap 3: bidang bertekstur beton epoksi (visual5), LANTAI_SISI x s,
     diturunkan ke z_lantai() (collision lantai tetap di z = 0)."""
     L = _p(LANTAI_SISI)
-    return bidang('visual', 0.0, 0.0, z_lantai(), L, L, (1, 1, 1), tekstur='lantai', kasar=0.9)
+    return bidang('visual', 0.0, 0.0, z_lantai(), L, L, (1, 1, 1), tekstur='lantai', kasar=0.35)
 
 
 def visual_pedestal() -> list[str]:
@@ -985,13 +1023,13 @@ def lampu(skenario: str = 'konveyor') -> str:
 
 
 def _lampu() -> str:
-    out = (f'<light type="directional" name="lampu_isi_depan"><cast_shadows>false</cast_shadows>'
+    out = (f'<light type="directional" name="lampu_isi_depan"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
            f'<pose>0 0 {_p(2.0)} 0 0 0</pose><diffuse>{ISI_DIFUS} {ISI_DIFUS} {ISI_DIFUS * 1.05:.3g} 1</diffuse>'
            f'<specular>0.05 0.05 0.05 1</specular><direction>0.3 0.6 -0.75</direction></light>')
     z = _p(-DALAM + PAGAR_TINGGI + LAMPU_KERJA_TINGGI)
     for i, u in enumerate(lampu_kerja_u()):
         c = ' '.join(f'{0.55 * w:.3g}' for w in WARNA_LAMPU)
-        out += (f'<light type="spot" name="lampu_kerja_{i}"><cast_shadows>false</cast_shadows>'
+        out += (f'<light type="spot" name="lampu_kerja_{i}"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
                 f'<pose>{_p(u)} {_p(sel()["y_belakang"] - 0.03)} {z} 0 0 0</pose><diffuse>{c} 1</diffuse>'
                 f'<specular>0.1 0.1 0.1 1</specular><direction>{-u * 0.6:.3g} -0.75 -0.65</direction>'
                 f'<attenuation><range>{_p(2.5)}</range><constant>0.5</constant><linear>0.01</linear>'

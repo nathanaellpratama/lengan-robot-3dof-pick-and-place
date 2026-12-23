@@ -11,6 +11,7 @@ import math
 
 from lengan_eksperimen import skenario as S
 from lengan_kinematika import skala as SK
+from lengan_pnp import pabrik as PB
 from lengan_pnp import tampilan as TP
 
 _p = SK.panjang                        # ukuran di bawah = skala 1, dikali s
@@ -34,6 +35,7 @@ KAMERA_KE = (0.12, 0.0, 0.07)
 # mundur dan naik (sasaran turun ke tengah tinggi sel), samping dari kanan ATAS portal (pose lama
 # (1.75, -0.62, 0.50) tertutup rumah portal keluar). Pose pass pertama ada di docs/laporan_visual2.md.
 POSE_KAMERA = {
+    'pabrik': ((1.42, -2.24, 0.98), (-0.105, 0.30, 0.13)),      # visual5: sel di tengah, gedung di latar
     'depan_miring': ((0.92, -1.48, 0.98), (0.0, 0.06, -0.05)),
     'atas': ((0.0, -0.02, 2.15), (0.0, 0.0, 0.0)),
     'samping': ((1.70, -0.30, 1.00), (0.0, 0.03, -0.02)),
@@ -45,7 +47,7 @@ POSE_KAMERA = {
     'dekat_portal': ((-0.62, -0.40, 0.12), (-0.88, -0.14, 0.0)),
     'dekat_pagar': ((0.25, -0.85, 0.15), (0.60, -0.25, 0.0)),
 }
-KAMERA_GUI = 'depan_miring'            # pose awal jendela Gazebo (melihat seluruh sel)
+KAMERA_GUI = 'pabrik'                  # pose awal jendela Gazebo (sel + gedung; sebelum visual5: depan_miring)
 WARNA_MEJA = (0.55, 0.42, 0.28)
 WARNA_AMBIL = (0.20, 0.70, 0.30)       # hijau
 WARNA_LETAK = (0.15, 0.40, 0.85)       # biru
@@ -152,6 +154,43 @@ def pose_kamera(dari=KAMERA_DARI, ke=KAMERA_KE) -> str:
     return f'{c[0]:.4f} {c[1]:.4f} {c[2]:.4f} 0 {pitch:.4f} {yaw:.4f}'
 
 
+# --------------------------------------------------------------------------- jendela Gazebo (visual5, L3)
+# Plugin GUI bawaan yang tidak dipakai menonton sel: toolbar bentuk/lampu, geser-putar, salin-tempel, Component
+# Inspector, dan Entity Tree (mendesak panel kontrol ke luar layar). Bisa dibuka lagi dari menu titik tiga
+# Gazebo, atau semuanya sekaligus dengan argumen launch gui_lengkap:=true.
+GUI_DIBUANG = ('Shapes', 'Lights', 'TransformControl', 'CopyPaste', 'ComponentInspector', 'EntityTree')
+GUI_JENDELA = (1500, 860)
+GUI_FOV = 60.0                         # derajat, sama dengan kamera foto (1.05 rad); bawaan Gazebo 90
+
+
+def gui_ringkas(gui_config: str) -> str:
+    """gui.config bawaan Gazebo tanpa GUI_DIBUANG, jendela GUI_JENDELA, sudut pandang GUI_FOV, tombol
+    Screenshot dipindah ke pojok kiri atas. Plugin lain (kontrol waktu, statistik, panel) tidak disentuh."""
+    import re
+    t = gui_config
+    for nama in GUI_DIBUANG:
+        t, n = re.subn(rf'<plugin filename="{nama}".*?</plugin>\s*', '', t, flags=re.S)
+        assert n == 1, nama
+    i = t.index('<plugin filename="Screenshot"')
+    j = t.index('</plugin>', i)
+    b = re.sub(r'(key="[xy]" type="double">)[^<]*', r'\g<1>0', t[i:j])
+    t = t[:i] + b + t[j:]
+    t, n = re.subn(r'<width>.*?</width>\s*<height>.*?</height>',
+                   f'<width>{GUI_JENDELA[0]}</width>\n  <height>{GUI_JENDELA[1]}</height>', t, count=1, flags=re.S)
+    assert n == 1
+    t, n = re.subn(r'(<camera_pose>)', rf'<horizontal_fov>{GUI_FOV:g}</horizontal_fov>\n  \1', t, count=1)
+    assert n == 1
+    return t
+
+
+def gui_kamera(gui_config: str, kamera: str) -> str:
+    """Berkas --gui-config lengkap dengan pose kamera awal."""
+    import re
+    t, n = re.subn(r'<camera_pose>.*?</camera_pose>', f'<camera_pose>{kamera}</camera_pose>', gui_config)
+    assert n == 1
+    return t
+
+
 def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '') -> str:
     """World tahap 7 = world tahap 3 (fisika identik) + blok <gui> (gui.config bawaan Gazebo dengan
     camera_pose diganti) + <scene> dengan bayangan + lampu pengisi.
@@ -166,7 +205,7 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
             f'    <scene><ambient>{TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} {TP.AMBIENT_SCENE} 1</ambient>'
             '<background>0.75 0.8 0.85 1</background>'
             '<shadows>true</shadows><grid>false</grid></scene>\n'
-            f'    <light type="point" name="lampu_pengisi"><cast_shadows>false</cast_shadows>'
+            f'    <light type="point" name="lampu_pengisi"><visualize>false</visualize><cast_shadows>false</cast_shadows>'
             f'<pose>{_p(-0.6)} {_p(0.8)} {_p(1.5)} 0 0 0</pose>'
             f'<diffuse>{TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} {TP.PENGISI_DIFUS} 1</diffuse>'
             f'<specular>0.05 0.05 0.05 1</specular><attenuation><range>{_p(10)}</range><constant>0.6</constant>'
@@ -178,7 +217,8 @@ def sdf_world(dasar: str, gui_config: str, kamera: str, sensor_kamera: str = '')
     dasar = _lantai_industri(dasar, skenario)
     dasar = _matahari(dasar)
     blok = blok.replace('<background>0.75 0.8 0.85 1</background>', '<background>0.70 0.74 0.78 1</background>')
-    return dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(skenario), 1)
+    return TP.ringankan_bayangan(
+        dasar.replace('<world name="lengan">', '<world name="lengan">' + blok + TP.lampu(skenario), 1))
 
 
 def _matahari(dasar: str) -> str:
@@ -193,6 +233,8 @@ def _matahari(dasar: str) -> str:
     m, n2 = re.subn(r'<direction>.*?</direction>', '<direction>' + ' '.join(f'{v:g}' for v in TP.MATAHARI_ARAH)
                     + '</direction>', m)
     assert n1 == 1 and n2 == 1
+    # visual5 L2: penanda lampu bawaan GUI Gazebo (kotak garis untuk lampu terarah, kerucut untuk sorot) dimatikan
+    m = m.replace('name="matahari">', 'name="matahari"><visualize>false</visualize>', 1)
     return dasar[:i] + m + dasar[j:]
 
 
@@ -201,7 +243,7 @@ def _lantai_industri(dasar: str, skenario: str = 'konveyor') -> str:
     import re
     i = dasar.index('<model name="lantai">')
     j = dasar.index('</model>', i)
-    model, n = re.subn(r'<visual name="visual">.*?</visual>', lambda _: TP.visual_lantai() + TP.visual_sel(skenario),
+    model, n = re.subn(r'<visual name="visual">.*?</visual>', lambda _: TP.visual_lantai() + TP.visual_sel(skenario) + PB.visual_pabrik(skenario),
                        dasar[i:j], flags=re.S)
     assert n == 1
     return dasar[:i] + model + dasar[j:]

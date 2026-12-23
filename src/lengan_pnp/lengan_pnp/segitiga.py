@@ -33,6 +33,11 @@ def segitiga_stl(path: str) -> int:
     return struct.unpack('<I', kepala[80:84])[0]
 
 
+@lru_cache(maxsize=None)
+def segitiga_obj(path: str) -> int:
+    return Path(path).read_bytes().count(b'\nf ')
+
+
 def path_mesh(uri: str) -> str:
     if uri.startswith('package://'):
         from ament_index_python.packages import get_package_share_directory
@@ -59,7 +64,8 @@ def hitung_xml(teks: str) -> tuple[int, int, Counter]:
         m = g.find('mesh')
         if m is not None:
             uri = m.findtext('uri') or m.get('filename')
-            t = segitiga_stl(path_mesh(uri.strip()))
+            p = path_mesh(uri.strip())
+            t = segitiga_obj(p) if p.endswith('.obj') else segitiga_stl(p)
         n_tri += t
         n_vis += 1
         rinci[re.sub(r'[_0-9]+$', '', v.get('name') or 'tanpa_nama').split('_')[0]] += t
@@ -73,7 +79,9 @@ def sumber() -> dict[str, str]:
     from lengan_pnp import tata_letak as TL
     dasar = (Path(get_package_share_directory('lengan_gazebo')) / 'worlds' / 'lengan.sdf').read_text()
     gui = '<!-- GUI plugins --><plugin><camera_pose>0 0 0 0 0 0</camera_pose></plugin>'
-    world = TL.sdf_world(dasar, gui, TL.pose_kamera(*TL.POSE_KAMERA['depan_miring']))
+    # penanda dalam komentar: sdf_world memilih skenario sel konveyor (model konveyor dihitung terpisah di bawah)
+    world = TL.sdf_world(dasar, gui, TL.pose_kamera(*TL.POSE_KAMERA['depan_miring']),
+                         '<!-- <model name="konveyor"> -->')
     xacro = os.path.join(get_package_share_directory('lengan_pnp'), 'urdf', 'lengan_pnp.urdf.xacro')
     urdf = subprocess.run(['xacro', xacro, f'skala:={SK.S:g}', 'gripper:=true', 'tampilan:=industri',
                            'controllers:=/x.yaml'], check=True, capture_output=True, text=True).stdout
